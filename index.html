@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Rhythm Automaton</title>
-<meta name="claude:search" content="Rhythm Automaton ist ein Rhythmusspiel im Stil von osu! für den Informatikunterricht: Man klickt oder tippt leuchtende Noten im Takt, und jede getroffene Note ist ein Zeichen, das ein endlicher Automat live mitliest. Dunkles Neon-Spielfeld links, Zustandsdiagramm rechts, Eingabeband unten. Lernspiel zu deterministischen endlichen Automaten und formalen Sprachen mit selbst erzeugter Musik.">
+<meta name="claude:search" content="Rhythm Automaton ist ein Rhythmusspiel im Stil von osu! für den Informatikunterricht: Man klickt oder tippt Noten mit den Bits 0 und 1 im Takt. Je 8 Bits liest ein eigener endlicher Automat; akzeptiert er, ergibt das Byte einen ASCII-Buchstaben, und am Ende steht ein deutsches Lösungswort. Dunkles Neon-Spielfeld links, Zustandsdiagramm mit Byte-Decoder rechts, Lösungswort unten. Lernspiel zu deterministischen endlichen Automaten und formalen Sprachen mit selbst erzeugter Musik.">
 <style>
 /* =========================================================================
    Gestaltung: dunkler Hintergrund, Neonfarben, serifenlose Systemschrift.
@@ -71,7 +71,7 @@ table.tabelle{border-collapse:collapse;margin:.8em 0;font-size:1.15em}
 .ergebnis-oben{display:flex;gap:2.5em;align-items:center;width:100%;max-width:74em}
 .rang-gross{font-size:9em;font-weight:900;line-height:1;min-width:1.4em;text-align:center;text-shadow:0 0 .25em currentColor}
 .urteil{font-size:2em;font-weight:900;margin:.1em 0 .3em}
-.werte{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4em 2em;font-size:1.1em}
+.werte{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.4em 1.6em;font-size:1.1em}
 .werte span{color:var(--dim);display:block;font-size:.8em}
 .werte b{font-size:1.4em}
 .abzeichen{display:inline-block;border:1px solid var(--cyan);color:var(--cyan);border-radius:1em;padding:.1em .7em;margin:.5em .4em 0 0;font-size:.9em;font-weight:700}
@@ -81,6 +81,12 @@ table.tabelle{border-collapse:collapse;margin:.8em 0;font-size:1.15em}
 .zeitleiste .k{margin:0 .25em;font-weight:800}
 .zeitleiste .err{color:#ff5b5b;border:1px solid #ff5b5b;border-radius:.4em;padding:0 .4em;margin:0 .25em;font-weight:800}
 .zeitleiste .miss{color:#6d7193;text-decoration:line-through;margin:0 .3em}
+.wort{font-size:2.2em;font-weight:900;letter-spacing:.12em;line-height:1.3;margin-bottom:.3em}
+.wort .ok{color:#3ddc84}.wort .nein{color:#ff5b5b}
+.byte{border-top:1px solid #1d2250;padding:.25em 0;line-height:1.9}
+.byte .bz{display:inline-block;min-width:1.6em;text-align:center;font-weight:900;font-size:1.25em}
+.byte .bits{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;margin:0 .5em}
+.byte .spr{color:var(--dim);margin:0 .5em}
 .erklaerung{width:100%;max-width:74em;color:#ff8080;font-size:1em;margin:.4em 0 0;max-height:4.6em;overflow-y:auto}
 .knopfreihe{display:flex;gap:1em;margin-top:.9em}
 </style>
@@ -92,11 +98,11 @@ table.tabelle{border-collapse:collapse;margin:.8em 0;font-size:1.15em}
 
     <section id="s-menu" class="schirm aktiv">
       <h1>Rhythm Automaton</h1>
-      <p class="unterzeile">Endliche Automaten im Takt – jede getroffene Note ist ein gelesenes Zeichen.</p>
+      <p class="unterzeile">Bits im Takt: Pro Buchstabe liest ein neuer Automat 8 Bits – am Ende steht ein Lösungswort.</p>
       <button class="gross haupt" id="k-spielen">Spielen</button>
       <button class="gross" id="k-lernen">Lernmodus</button>
       <button class="gross" id="k-einstellungen">Einstellungen</button>
-      <p class="hinweis">Maus zielen, klicken oder Taste <b id="tasten-hinweis">Y / X</b> drücken · Tablet: Noten antippen<br>Escape pausiert · Ton an!</p>
+      <p class="hinweis">Maus zielen, klicken oder Taste <b id="tasten-hinweis">Y / X</b> drücken · Tasten <b>0</b> und <b>1</b> wählen das Bit direkt<br>Tablet: Noten oder die Knöpfe 0 / 1 antippen · Escape pausiert · Ton an!</p>
     </section>
 
     <section id="s-level" class="schirm">
@@ -180,7 +186,7 @@ table.tabelle{border-collapse:collapse;margin:.8em 0;font-size:1.15em}
           <div id="r-abzeichen"></div>
         </div>
       </div>
-      <div class="zeitleiste-titel">Berechnung des Automaten</div>
+      <div class="zeitleiste-titel">Lösungswort und Berechnung der Automaten</div>
       <div class="zeitleiste" id="r-zeitleiste"></div>
       <div class="erklaerung" id="r-erklaerung"></div>
       <div class="knopfreihe">
@@ -194,77 +200,63 @@ table.tabelle{border-collapse:collapse;margin:.8em 0;font-size:1.15em}
 <script id="kern">
 'use strict';
 /* =========================================================================
-   RHYTHM AUTOMATON – Stufe 1 (Welt 0 und Welt 1)
+   RHYTHM AUTOMATON – Version 2: Bits, Bytes und ein Lösungswort
    -------------------------------------------------------------------------
+   SPIELIDEE: Das Alphabet ist {0, 1}. Ein Level besteht aus vielen kleinen
+   Automaten hintereinander. Jeder Automat liest genau 8 Bits = ein ASCII-
+   Zeichen. Nach dem 8. Bit wird geprüft, ob er in einem Endzustand steht
+   (Buchstabe akzeptiert), dann folgt per ε-Übergang der nächste Automat.
+   Alle Bytes zusammen ergeben ein deutsches Lösungswort, z. B. „HALLO“.
+   Der Generator wählt die Entscheidungsstellen so, dass GENAU EINE Wahl der
+   Bits vom Automaten akzeptiert wird – und das ist das richtige Zeichen.
+
    Aufbau der Datei:
-     <script id="kern">     Konstanten, Zufall, Automaton, Noten-Generator,
-                            BeatmapLoader, Scoring, Level, Selbsttests
-                            (ohne DOM, wird auch von tests/kern.test.js geladen)
+     <script id="kern">     Konstanten, Zufall, Automaton, Automaten-Katalog,
+                            Karten-Generator, BeatmapLoader, Scoring, Level,
+                            Selbsttests (ohne DOM, auch für tests/kern.test.js)
      <script id="audio">    AudioClock, Musik-Generator, MusikPlayer, Effekte
      <script id="spiel">    InputJudge (Eingabe), Spielsitzung, Auto-Spieler
      <script id="grafik">   Renderer (Canvas)
      <script id="schirme">  Screens (Menüs), App, Hauptschleife
 
-   ENTSCHEIDUNGEN bei unklaren oder widersprüchlichen Stellen der Beschreibung:
-   1. Trefferfenster: Abschnitt 5 nennt ±40/80/120 ms, Abschnitt 11b je
-      Schwierigkeit eigene Fenster. Es gelten die Fenster der Schwierigkeit;
-      40/80/120 ist genau die Stufe „Normal“. „Klicks früher als 120 ms“ wird
-      entsprechend zu „früher als das Okay-Fenster der Stufe“.
-   2. Generator „mindestens eine Option führt in Sackgasse oder Fehlerzustand“:
-      Bei vollständigen Automaten (0-2, 1-1, 1-5 …) gibt es so eine Option nicht.
-      Dann wird die Bedingung übersprungen; Fehler-/Sackgassen-Optionen werden
-      aber immer bevorzugt, wenn es sie gibt.
-   3. „Letzte Note ist eine Entscheidung mit genau einer akzeptierenden Option“:
-      Bei Automaten, die jedes Wort akzeptieren (0-1, 0-2), ist das unmöglich –
-      dort ist die letzte Note eine normale Pflichtnote.
-   4. Insane-Karte „Kettenreaktion“ braucht Spinner (erst Stufe 2) und mehrere
-      Automaten pro Karte (erst Stufe 1b). Sie ist in dieser Stufe NICHT
-      enthalten und kommt mit Stufe 1b.
-   5. Entscheidungen auf betonten Schlägen: Easy/Normal nur auf dem Taktanfang,
-      Hard auch auf Schlag 3 (zweitstärkste Betonung), sonst wäre „jede 3.–4.
-      Note“ nicht erreichbar.
-   6. Lebensleiste: „Okay +0 %“ bei 2 %/s Abfluss würde einen Spieler, der nur
-      Okay trifft, ohne einen einzigen Fehler nach ca. 50 s scheitern lassen.
-      Okay gibt deshalb +1 %.
-   7. Slider: „dauerMs“ ist die Dauer EINER Bahnfahrt, „wiederholungen“ die
-      Anzahl der Fahrten. Gelesen wird beim Klick auf den Start und bei jeder
-      Ankunft am Ende/Umkehrpunkt → 1 + wiederholungen Zeichen. Jedes gelesene
-      Zeichen zählt als eine Note für Genauigkeit und Punkte. Ankünfte, die
-      gehalten werden, zählen als Perfekt (300).
-   8. Logikfehler senken die Genauigkeit nicht (sie misst den Rhythmus), geben
-      aber 0 Punkte, −20 % Leben und brechen die Combo.
-   9. Punkte = Rhythmuswert × (1 + Combo/25) mit der Combo VOR diesem Treffer.
-  10. Lernmodus, Half Time, Double Time: Die Karte wird umgerechnet (BPM ×
-      Tempo, alle Zeiten ÷ Tempo) und die Musik im neuen Tempo neu erzeugt.
-      Nur eine eigene Audiodatei wird per playbackRate verlangsamt.
-  11. Level 1-2 hat laut Levelliste 130 BPM, die Stufe Easy erlaubt 90–120 BPM.
-      Die ausdrückliche Levelangabe (130 BPM) gewinnt, sonst gelten Easy-Regeln.
-  12. Level 1-4 „ohne bb“: Der minimale vollständige DEA hätte einen dritten
-      (Fang-)Zustand. Er wird nicht gezeichnet, sondern ist genau der
-      „Fehlerzustand“ des Spiels (rot, nur bei Bedarf eingeblendet).
-  13. Audio-Offset: Urteils- und Anzeigezeit = Songzeit − Offset.
-  14. Pause und Lernmodus-Pausen halten den AudioContext an (suspend). Damit
-      bleibt die Songzeit (aus AudioContext.currentTime) automatisch stehen.
+   ENTSCHEIDUNGEN bei unklaren oder widersprüchlichen Stellen:
+   1. Trefferfenster und Vorlauf richten sich nach der Schwierigkeitsstufe.
+   2. Ein Automat pro Buchstabe statt ein Automat pro Song: Sonst bleibt man
+      bei Sprachen wie „enthält 11“ nach dem Treffer im Endzustand hängen.
+   3. Entscheidungen liegen auf den Bit-Positionen, an denen die Wahl eindeutig
+      ist (Easy: das letzte Bit, Normal: bis zu 2, Hard: bis zu 3 Stellen).
+      Sie liegen deshalb nicht immer auf dem Taktanfang; die Automatenwechsel
+      (Beginn jedes Bytes) liegen immer auf einem Taktanfang.
+   4. Ein Buchstabe gilt als richtig, wenn alle 8 Bits gelesen wurden (kein
+      Miss, kein Logikfehler) und der Automat danach in einem Endzustand steht.
+   5. Rang: SS = alle Buchstaben, 100 %, kein Logikfehler; S = alle Buchstaben,
+      ≥ 95 %, kein Logikfehler; A = ≥ 90 % der Buchstaben und ≥ 90 %;
+      B = ≥ 75 % der Buchstaben und ≥ 80 %; sonst C; D = abgestürzt.
+   6. „Okay“ gibt +1 % Leben (bei +0 % würde man trotz fehlerfreien Spiels
+      verlieren). Logikfehler senken die Genauigkeit nicht.
+   7. Slider: „dauerMs“ = Dauer einer Fahrt, „wiederholungen“ = Anzahl Fahrten;
+      gelesen wird beim Start und bei jeder Ankunft (1 + wiederholungen Bits).
+      Der Generator baut Slider nur über Folgen gleicher fester Bits.
+   8. Lernmodus, Half Time, Double Time: Die Karte wird umgerechnet (BPM ×
+      Tempo, Zeiten ÷ Tempo), die Musik im neuen Tempo neu erzeugt.
+   9. Audio-Offset: Urteils- und Anzeigezeit = Songzeit − Offset.
+  10. Pausen halten den AudioContext an (suspend); die Songzeit kommt immer
+      aus AudioContext.currentTime und bleibt dadurch automatisch stehen.
+  11. Die Insane-Karte „Kettenreaktion“ (Spinner) folgt mit einer späteren Stufe.
    ========================================================================= */
 
 /* ---------- Farben, Schwierigkeitsstufen, Geometrie ---------- */
-
-// Farbe je Zeichen (a = Rot, b = Blau, c = Grün, 0 = Orange, 1 = Violett)
 const ZEICHEN_FARBEN = { a: '#ff3d6e', b: '#3d9bff', c: '#3ddc84', '0': '#ff9f1c', '1': '#b26bff' };
 function zeichenFarbe(z) { return ZEICHEN_FARBEN[z] || '#e8ecff'; }
 
-// Schwierigkeitsstufen nach Abschnitt 11b
 const STUFEN = {
-  easy:   { name: 'Easy',   farbe: '#3ddc84', fenster: [50, 100, 150], vorlauf: 1200, unterteilung: 1,    entscheidungAlle: [7, 9] },
-  normal: { name: 'Normal', farbe: '#3d9bff', fenster: [40, 80, 120],  vorlauf: 1000, unterteilung: 0.5,  entscheidungAlle: [5, 6] },
-  hard:   { name: 'Hard',   farbe: '#ff9f1c', fenster: [35, 70, 110],  vorlauf: 800,  unterteilung: 0.25, entscheidungAlle: [3, 4] },
-  insane: { name: 'Insane', farbe: '#ff3d3d', fenster: [30, 60, 100],  vorlauf: 600,  unterteilung: 0.25, entscheidungAlle: [1, 2] },
+  easy:   { name: 'Easy',   farbe: '#3ddc84', fenster: [50, 100, 150], vorlauf: 1200, unterteilung: 1,    entscheidungen: 1 },
+  normal: { name: 'Normal', farbe: '#3d9bff', fenster: [40, 80, 120],  vorlauf: 1000, unterteilung: 0.5,  entscheidungen: 2 },
+  hard:   { name: 'Hard',   farbe: '#ff9f1c', fenster: [35, 70, 110],  vorlauf: 800,  unterteilung: 0.25, entscheidungen: 3 },
+  insane: { name: 'Insane', farbe: '#ff3d3d', fenster: [30, 60, 100],  vorlauf: 600,  unterteilung: 0.25, entscheidungen: 4 },
 };
-function stufeAusSternen(sterne) {
-  return sterne <= 2 ? 'easy' : sterne === 3 ? 'normal' : sterne === 4 ? 'hard' : 'insane';
-}
+function stufeAusSternen(sterne) { return sterne <= 2 ? 'easy' : sterne === 3 ? 'normal' : sterne === 4 ? 'hard' : 'insane'; }
 
-// Logische Bühne 1600 × 900 (16:9). Alle Zeichnungen und Eingaben in diesen Koordinaten.
 const GEO = (() => {
   const g = {
     W: 1600, H: 900,
@@ -274,17 +266,16 @@ const GEO = (() => {
     panel:   { x: 1072, y: 118, w: 516, h: 668 },
     band:    { x: 0, y: 792, w: 1600, h: 108 },
   };
-  g.R = Math.round(g.feld.w * 0.04);                 // Notenradius ≈ 4 % der Spielfeldbreite
+  g.R = Math.round(g.feld.w * 0.04);
   const m = Math.round(g.R * 1.15);
   g.innen = { x: g.feld.x + m, y: g.feld.y + m, w: g.feld.w - 2 * m, h: g.feld.h - 2 * m };
-  g.aspekt = g.innen.w / g.innen.h;                  // für Abstände in „Spielfeldbreiten“
+  g.aspekt = g.innen.w / g.innen.h;
   return g;
 })();
 function feldPx(x, y) { return { x: GEO.innen.x + x * GEO.innen.w, y: GEO.innen.y + y * GEO.innen.h }; }
-// Abstand zweier relativer Punkte, gemessen in Spielfeldbreiten
 function relAbstand(a, b) { return Math.hypot(a.x - b.x, (a.y - b.y) / GEO.aspekt); }
 
-/* ---------- Deterministischer Zufall (gleicher seed → gleiche Karte und Musik) ---------- */
+/* ---------- Deterministischer Zufall ---------- */
 function zufall(seed) {
   let a = seed >>> 0;
   return function () {
@@ -294,31 +285,30 @@ function zufall(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function textHash(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
+function textHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function zufallsInt(rng, a, b) { return a + Math.floor(rng() * (b - a + 1)); }
 function auswahl(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
-function mischen(rng, arr) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
+function mischen(rng, arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function klemme(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* ---------- ASCII ---------- */
+// 8 Bits eines Zeichens, höchstwertiges Bit zuerst: 'H' → "01001000"
+function zeichenBits(ch) { return ch.charCodeAt(0).toString(2).padStart(8, '0'); }
+function bitsZeichen(bits) { return String.fromCharCode(parseInt(bits, 2)); }
+function anzeigeZeichen(ch) { return ch === ' ' ? '␣' : ch; }
 
 /* =========================================================================
    Automaton: deterministischer endlicher Automat (DEA)
-   Datenstruktur wie in der Beatmap:
-   { typ:"DEA", alphabet, zustaende:[{id,x,y}], start, endzustaende, uebergaenge:[{von,zeichen,nach}] }
+   { typ:"DEA", alphabet, zustaende:[{id,x,y,beschriftung}], start, endzustaende, uebergaenge:[{von,zeichen,nach}] }
    Fehlende Übergänge führen in den (nicht gezeichneten) Fehlerzustand → schritt() liefert null.
    ========================================================================= */
 class Automaton {
   constructor(def) {
     if (!def || !Array.isArray(def.zustaende) || def.zustaende.length === 0) throw new Error('Der Automat hat keine Zustände.');
     this.typ = def.typ || 'DEA';
-    this.alphabet = (def.alphabet || []).map(String);
+    this.alphabet = (def.alphabet || ['0', '1']).map(String);
+    this.sprache = def.sprache ? String(def.sprache) : '';
+    this.formal = def.formal ? String(def.formal) : '';
     this.zustaende = def.zustaende.map(z => ({ id: String(z.id), x: +z.x, y: +z.y, beschriftung: z.beschriftung ? String(z.beschriftung) : '' }));
     this.ids = this.zustaende.map(z => z.id);
     this.start = String(def.start ?? this.ids[0]);
@@ -330,252 +320,214 @@ class Automaton {
       const von = String(u.von), z = String(u.zeichen), nach = String(u.nach);
       if (!this.ids.includes(von) || !this.ids.includes(nach)) { console.warn('Übergang mit unbekanntem Zustand ignoriert:', u); continue; }
       const k = von + '\u0000' + z;
-      if (this.delta.has(k)) {
-        if (this.delta.get(k) !== nach) console.warn('Nicht deterministisch: aus ' + von + ' mit ' + z + ' mehrere Ziele – nur das erste zählt.');
-        continue;
-      }
+      if (this.delta.has(k)) { if (this.delta.get(k) !== nach) console.warn('Nicht deterministisch: aus ' + von + ' mit ' + z + ' mehrere Ziele – nur das erste zählt.'); continue; }
       if (!this.alphabet.includes(z)) this.alphabet.push(z);
       this.delta.set(k, nach);
       this.uebergaenge.push({ von, zeichen: z, nach });
     }
-    this._lebendig = null;
   }
-  // Ein Schritt δ(von, z); null = kein Übergang (Fehlerzustand)
   schritt(von, z) { if (von === null) return null; const n = this.delta.get(von + '\u0000' + z); return n === undefined ? null : n; }
   schrittMehrfach(von, z, n) { let q = von; for (let i = 0; i < n && q !== null; i++) q = this.schritt(q, z); return q; }
   istEnd(q) { return q !== null && this.endzustaende.has(q); }
-  // Liest ein ganzes Wort (String oder Array von Zeichen)
   lies(wort) {
     let q = this.start; const folge = [q];
     for (const z of wort) { q = this.schritt(q, z); folge.push(q); if (q === null) break; }
     return { akzeptiert: this.istEnd(q), zustand: q, folge };
   }
   akzeptiert(wort) { return this.lies(wort).akzeptiert; }
-  // Zustände, von denen aus ein Endzustand erreichbar ist (Breitensuche rückwärts)
-  get lebendig() {
-    if (this._lebendig) return this._lebendig;
-    const s = new Set(this.endzustaende), schlange = [...this.endzustaende];
-    while (schlange.length) {
-      const ziel = schlange.shift();
-      for (const u of this.uebergaenge) if (u.nach === ziel && !s.has(u.von)) { s.add(u.von); schlange.push(u.von); }
-    }
-    return (this._lebendig = s);
-  }
-  // Zustände, in denen ein Zeichen akzeptiert und ein anderes ablehnt (für die Schluss-Entscheidung)
-  entscheidungsZustaende() {
-    return this.ids.filter(q => {
-      let gut = 0, schlecht = 0;
-      for (const z of this.alphabet) { if (this.istEnd(this.schritt(q, z))) gut++; else schlecht++; }
-      return gut >= 1 && schlecht >= 1;
-    });
-  }
   zustand(id) { return this.zustaende.find(z => z.id === id); }
-  name(id) { return id === null ? 'Fehler' : id; }
+}
+// Minimalität prüfen (Moore): alle Zustände erreichbar und paarweise unterscheidbar.
+// Der Fehlerzustand zählt mit, falls er erreichbar ist.
+function istMinimal(a) {
+  const FALLE = '\u22a5', d = (q, z) => q === FALLE ? FALLE : (a.schritt(q, z) ?? FALLE);
+  const erreichbar = new Set([a.start]), schlange = [a.start];
+  while (schlange.length) { const q = schlange.shift(); for (const z of a.alphabet) { const p = d(q, z); if (!erreichbar.has(p)) { erreichbar.add(p); schlange.push(p); } } }
+  if (a.ids.some(id => !erreichbar.has(id))) return false;
+  const zust = [...erreichbar];
+  let klasse = new Map(zust.map(q => [q, a.istEnd(q === FALLE ? null : q) ? 'E' : 'N'])), anzahl = 0;
+  for (;;) {
+    const sig = new Map(zust.map(q => [q, klasse.get(q) + '|' + a.alphabet.map(z => klasse.get(d(q, z))).join(',')]));
+    const neu = new Map(), namen = new Map();
+    for (const q of zust) { const s = sig.get(q); if (!namen.has(s)) namen.set(s, String(namen.size)); neu.set(q, namen.get(s)); }
+    if (namen.size === anzahl) break;
+    anzahl = namen.size; klasse = neu;
+  }
+  return anzahl === zust.length;
 }
 
 /* =========================================================================
-   Lese-Slots: jedes Zeichen, das im Song gelesen werden kann, in zeitlicher Folge.
-   Slider liefern 1 + wiederholungen Slots, Entscheidungen einen Slot mit Auswahl.
+   AUTOMATEN-KATALOG (Alphabet {0,1}). Alle Automaten sind minimal; die
+   Zustände liegen auf einem Kreis (konvexe Lage → keine Kante läuft durch
+   einen anderen Zustand). Eine Familie fasst zusammengehörige Varianten
+   zusammen, z. B. „rest3“ = Rest 0, 1 oder 2 bei Division durch 3.
    ========================================================================= */
-function leseSlots(noten) {
-  const slots = [];
-  for (const n of noten) {
-    if (n.typ === 'kreis') slots.push({ zeit: n.zeit, zeichen: [n.zeichen], note: n });
-    else if (n.typ === 'entscheidung') slots.push({ zeit: n.zeit, zeichen: n.optionen.map(o => o.zeichen), note: n });
-    else if (n.typ === 'slider') for (let k = 0; k <= n.wiederholungen; k++) slots.push({ zeit: n.zeit + k * n.dauerMs, zeichen: [n.zeichen], note: n, ankunft: k });
-  }
-  slots.sort((a, b) => a.zeit - b.zeit);
-  return slots;
+function kreisLayout(n) {
+  if (n === 1) return [{ x: 0.5, y: 0.56 }];
+  if (n === 2) return [{ x: 0.25, y: 0.5 }, { x: 0.75, y: 0.5 }];
+  const r = 0.36;
+  return Array.from({ length: n }, (_, i) => { const a = Math.PI - i * 2 * Math.PI / n; return { x: 0.5 + r * Math.cos(a), y: 0.52 - r * Math.sin(a) }; });
 }
-// gut[i] = Zustände, aus denen ab Slot i ein akzeptiertes Ende OHNE Logikfehler erreichbar ist
-function gutMengen(automat, slots) {
-  const gut = new Array(slots.length + 1);
-  gut[slots.length] = new Set(automat.endzustaende);
-  for (let i = slots.length - 1; i >= 0; i--) {
-    const s = new Set();
-    for (const q of automat.ids) for (const z of slots[i].zeichen) {
-      const p = automat.schritt(q, z);
-      if (p !== null && gut[i + 1].has(p)) { s.add(q); break; }
-    }
-    gut[i] = s;
-  }
-  return gut;
+function baueDEA({ n, start = 0, end, delta, beschriftung, sprache, formal }) {
+  const pos = kreisLayout(n), ids = Array.from({ length: n }, (_, i) => 'q' + i);
+  const uebergaenge = [];
+  for (let i = 0; i < n; i++) for (const z of ['0', '1']) { const j = delta(i, z); if (j !== null && j !== undefined) uebergaenge.push({ von: ids[i], zeichen: z, nach: ids[j] }); }
+  return { typ: 'DEA', alphabet: ['0', '1'], sprache, formal,
+    zustaende: ids.map((id, i) => ({ id, x: +pos[i].x.toFixed(3), y: +pos[i].y.toFixed(3), beschriftung: beschriftung ? beschriftung(i) : '' })),
+    start: ids[start], endzustaende: end.map(i => ids[i]), uebergaenge };
 }
-// Bester Weg durch die Karte: welche Option bei jeder Entscheidung gewählt werden sollte
-function planeOptimalenWeg(automat, slots) {
-  const gut = gutMengen(automat, slots);
-  const wahl = new Map();
-  let q = automat.start; const folge = [q]; let fehlerfrei = true;
-  slots.forEach((slot, i) => {
-    let z = slot.zeichen.find(c => { const p = automat.schritt(q, c); return p !== null && gut[i + 1].has(p); });
-    if (z === undefined) z = slot.zeichen.find(c => automat.schritt(q, c) !== null);
-    if (z === undefined) { z = slot.zeichen[0]; fehlerfrei = false; }
-    if (slot.note.typ === 'entscheidung') wahl.set(slot.note, z);
-    const p = automat.schritt(q, z);
-    if (p !== null) q = p;
-    folge.push(q);
+// Anzahl eines Zeichens modulo m hat den Rest r
+function zaehlAutomat(zeichen, m, r) {
+  const name = zeichen === '1' ? 'Einsen' : 'Nullen';
+  const sprache = m === 2 ? `${r === 0 ? 'Gerade' : 'Ungerade'} Anzahl ${name}` : `Anzahl der ${name} hat beim Teilen durch ${m} den Rest ${r}`;
+  const formal = m === 2 ? `L = { w ∈ {0,1}* | Anzahl ${zeichen} in w ist ${r === 0 ? 'gerade' : 'ungerade'} }` : `L = { w ∈ {0,1}* | (Anzahl ${zeichen} in w) mod ${m} = ${r} }`;
+  return baueDEA({ n: m, end: [r], sprache, formal, delta: (i, z) => z === zeichen ? (i + 1) % m : i,
+    beschriftung: i => m === 2 ? (i === 0 ? 'gerade' : 'ungerade') : 'Rest ' + i });
+}
+// Binärzahl modulo m hat den Rest r: neuer Rest = (2 · Rest + Bit) mod m
+function restAutomat(m, r) {
+  return baueDEA({ n: m, end: [r], delta: (i, z) => (2 * i + +z) % m, beschriftung: i => 'Rest ' + i,
+    sprache: r === 0 ? `Binärzahlen, die durch ${m} teilbar sind` : `Binärzahlen mit Rest ${r} beim Teilen durch ${m}`,
+    formal: `L = { w ∈ {0,1}* | w als Binärzahl mod ${m} = ${r} }` });
+}
+// Muster-Automaten (Präfix-Automat wie beim KMP-Algorithmus):
+// art 'endet' (endet auf p), 'enthaelt' (p ist Teilwort), 'ohne' (p ist kein Teilwort)
+function musterAutomat(p, art) {
+  const n = p.length;
+  const weiter = (k, z) => { const s = p.slice(0, k) + z; for (let l = Math.min(n, s.length); l >= 0; l--) if (s.endsWith(p.slice(0, l))) return l; return 0; };
+  const anzahl = art === 'ohne' ? n : n + 1;
+  const delta = (k, z) => {
+    if (art === 'enthaelt' && k === n) return n;
+    const j = k === n ? weiter(n, z) : weiter(k, z);
+    return art === 'ohne' && j === n ? null : j;
+  };
+  const sprache = art === 'endet' ? `Wörter, die auf ${p} enden` : art === 'enthaelt' ? `Wörter, die ${p} enthalten` : `Wörter, die ${p} nicht enthalten`;
+  const formal = art === 'endet' ? `L = { w ∈ {0,1}* | w endet auf ${p} }` : `L = { w ∈ {0,1}* | ${p} ist ${art === 'ohne' ? 'kein' : ''} Teilwort von w }`.replace('ist  Teilwort', 'ist Teilwort');
+  return baueDEA({ n: anzahl, sprache, formal, delta,
+    end: art === 'ohne' ? Array.from({ length: n }, (_, i) => i) : [n],
+    beschriftung: k => k === 0 ? '' : (art === 'enthaelt' && k === n ? 'gefunden' : '…' + p.slice(0, k)) });
+}
+const KATALOG = {}, FAMILIEN = {};
+function familie(name, varianten) { FAMILIEN[name] = []; for (const [k, def] of varianten) { KATALOG[k] = def; FAMILIEN[name].push(k); } }
+familie('paritaet1', [['gerade1', zaehlAutomat('1', 2, 0)], ['ungerade1', zaehlAutomat('1', 2, 1)]]);
+familie('paritaet0', [['gerade0', zaehlAutomat('0', 2, 0)], ['ungerade0', zaehlAutomat('0', 2, 1)]]);
+familie('eins3', [0, 1, 2].map(r => ['eins3_' + r, zaehlAutomat('1', 3, r)]));
+familie('rest3', [0, 1, 2].map(r => ['rest3_' + r, restAutomat(3, r)]));
+familie('rest5', [0, 1, 2, 3, 4].map(r => ['rest5_' + r, restAutomat(5, r)]));
+familie('endet1', ['0', '1'].map(p => ['endet_' + p, musterAutomat(p, 'endet')]));
+familie('endet2', ['00', '01', '10', '11'].map(p => ['endet_' + p, musterAutomat(p, 'endet')]));
+familie('endet3', ['000', '001', '010', '011', '100', '101', '110', '111'].map(p => ['endet_' + p, musterAutomat(p, 'endet')]));
+familie('teilwort2', ['00', '11'].flatMap(p => [['enthaelt_' + p, musterAutomat(p, 'enthaelt')], ['ohne_' + p, musterAutomat(p, 'ohne')]]));
+familie('teilwort3', ['000', '111', '101', '010', '110', '011'].flatMap(p => [['enthaelt_' + p, musterAutomat(p, 'enthaelt')], ['ohne_' + p, musterAutomat(p, 'ohne')]]));
+const STANDARD_POOL = { easy: ['paritaet1', 'endet1', 'rest3'], normal: ['paritaet1', 'rest3', 'endet2', 'eins3', 'teilwort2'],
+  hard: ['rest3', 'rest5', 'endet3', 'teilwort3', 'eins3'], insane: ['rest5', 'endet3', 'teilwort3', 'eins3'] };
+
+// Pool aus Familien-Namen, Katalog-Schlüsseln oder eigenen DEA-Objekten
+function poolAufloesen(liste) {
+  const pool = [];
+  (liste || []).forEach((e, i) => {
+    if (typeof e === 'string') {
+      if (FAMILIEN[e]) FAMILIEN[e].forEach(k => pool.push({ key: k, def: KATALOG[k] }));
+      else if (KATALOG[e]) pool.push({ key: e, def: KATALOG[e] });
+      else throw new Error(`Unbekannter Automat „${e}“. Erlaubt: ${Object.keys(FAMILIEN).join(', ')} oder ein eigener DEA.`);
+    } else if (e && typeof e === 'object') pool.push({ key: 'eigen' + i, def: e });
   });
-  return { wahl, folge, akzeptierbar: gut[0].has(automat.start), fehlerfrei, endAkzeptiert: automat.istEnd(q) };
+  return pool;
 }
 
 /* =========================================================================
-   NOTEN-GENERATOR (Abschnitt 10)
-   Erzeugt zu Automat, Tempo und Songlänge eine lösbare Notenfolge.
-   - Rhythmus taktweise aus Mustern (16tel-Positionen), passend zur Stufe
-   - Zeichen per dynamischer Programmierung: jede Pflichtnote ist vom
-     geplanten Zustand aus gültig, und am Ende steht ein Zustand, in dem
-     genau eine Option der Schluss-Entscheidung akzeptiert
-   - Positionen als fließende Bahn (Nachbarn ≤ 25 % Spielfeldbreite)
+   ENTSCHEIDUNGEN FINDEN: An welchen Bit-Positionen darf der Spieler wählen,
+   sodass genau EINE Belegung (die richtige) akzeptiert wird?
    ========================================================================= */
-const RHYTHMEN = {
-  easy:   [[0, 4, 8, 12], [0, 4, 8, 12], [0, 4, 8], [0, 8, 12], [0, 4, 12], [0, 8]],
-  normal: [[0, 4, 8, 12], [0, 4, 8, 10, 12], [0, 2, 4, 8, 12], [0, 4, 6, 8, 12], [0, 4, 8, 12, 14], [0, 6, 8, 12]],
-  hard:   [[0, 3, 6, 8, 12], [0, 4, 7, 10, 12], [0, 2, 4, 6, 8, 12], [0, 4, 6, 8, 10, 12], [0, 3, 6, 8, 11, 14], [0, 4, 8, 10, 12, 14]],
+function eindeutig(automat, bits, positionen) {
+  let treffer = 0;
+  for (let m = 0; m < (1 << positionen.length); m++) {
+    const w = bits.split('');
+    positionen.forEach((p, i) => { w[p] = (m >> i) & 1 ? (bits[p] === '0' ? '1' : '0') : bits[p]; });
+    if (automat.akzeptiert(w.join(''))) treffer++;
+  }
+  return treffer === 1 && automat.akzeptiert(bits);
+}
+function kombinationen(arr, k) {
+  if (k === 0) return [[]];
+  const erg = [];
+  arr.forEach((x, i) => kombinationen(arr.slice(i + 1), k - 1).forEach(r => erg.push([x, ...r])));
+  return erg;
+}
+function findeEntscheidungen(rng, automat, bits, stufeName, k) {
+  const erlaubt = stufeName === 'easy' ? [7] : stufeName === 'normal' ? [3, 4, 5, 6, 7] : [2, 3, 4, 5, 6, 7];
+  for (let anz = k; anz >= 1; anz--) {
+    // Kombinationen mit dem letzten Bit zuerst probieren (das ist am besten lesbar)
+    const komb = mischen(rng, kombinationen(erlaubt, anz)).sort((a, b) => (b.includes(7) ? 1 : 0) - (a.includes(7) ? 1 : 0));
+    const gut = komb.find(c => eindeutig(automat, bits, c));
+    if (gut) return gut.sort((a, b) => a - b);
+  }
+  return [];
+}
+
+/* =========================================================================
+   KARTEN-GENERATOR: pro Zeichen des Lösungsworts ein Segment mit eigenem
+   Automaten und 8 Noten (Bits). Rhythmus je Stufe; Segmente beginnen auf
+   einem Taktanfang, danach eine kurze Pause für den ε-Übergang.
+   ========================================================================= */
+const SEGMENT_RHYTHMEN = {   // Positionen der 8 Bits in 16teln, Länge des Segments in 16teln
+  easy:   { laenge: 48, muster: [[0, 4, 8, 12, 16, 20, 24, 28]] },
+  normal: { laenge: 32, muster: [[0, 4, 8, 12, 16, 20, 22, 24], [0, 4, 6, 8, 12, 16, 20, 24], [0, 2, 4, 8, 12, 16, 20, 24], [0, 4, 8, 10, 12, 16, 20, 24]] },
+  hard:   { laenge: 32, muster: [[0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 6, 8, 10, 12, 14, 16], [0, 2, 4, 8, 10, 12, 14, 16], [0, 2, 4, 6, 8, 12, 14, 16], [0, 4, 6, 8, 10, 12, 14, 16]] },
 };
-RHYTHMEN.insane = RHYTHMEN.hard;
+SEGMENT_RHYTHMEN.insane = SEGMENT_RHYTHMEN.hard;
+const ALLES_AUTOMAT = { typ: 'DEA', alphabet: ['0', '1'], sprache: 'Kein Automat – nur Rhythmus', formal: 'Triff die Bits im Takt. Je 8 Bits ergeben einen Buchstaben.',
+  zustaende: [{ id: 'q0', x: 0.5, y: 0.56 }], start: 'q0', endzustaende: ['q0'],
+  uebergaenge: [{ von: 'q0', zeichen: '0', nach: 'q0' }, { von: 'q0', zeichen: '1', nach: 'q0' }] };
 
-function erzeugeNoten(automat, o) {
+function erzeugeKarte(o) {
+  // o: { wort, pool, bpm, offsetMs, seed, stufe, nurRhythmus }
   const rng = zufall((o.seed ^ 0x9e3779b9) >>> 0);
-  const stufeName = STUFEN[o.stufe] ? o.stufe : 'easy';
-  const stufe = STUFEN[stufeName];
-  const beat = 60000 / o.bpm, takt = 4 * beat, sech = beat / 4;
-  const off = o.offsetMs || 0;
-  const startTakt = 2;                                   // 2 Takte Musik-Intro
-  const taktAnzahl = Math.max(6, Math.round(o.laengeMs / takt) - startTakt - 1);
-  const endZeit = off + (startTakt + taktAnzahl) * takt; // Zeit der letzten Note
-  const alphabet = automat.alphabet.slice();
-
-  // 1) Rhythmus
-  const roh = [];
-  for (let b = startTakt; b < startTakt + taktAnzahl; b++) {
-    for (const p of auswahl(rng, RHYTHMEN[stufeName])) roh.push({ zeit: off + b * takt + p * sech, pos: p, typ: 'kreis' });
-  }
-
-  // 2) Slider einbauen (auf ganzen Schlägen, danach eine Lücke)
-  const minAbstand = stufeName === 'easy' ? beat : beat / 2;
-  const pSlider = { easy: 0.1, normal: 0.12, hard: 0.16, insane: 0.16 }[stufeName];
-  const zielZeiten = [];
-  if (typeof o.slider === 'number') for (let k = 1; k <= o.slider; k++) zielZeiten.push(roh[0].zeit + (endZeit - roh[0].zeit) * k / (o.slider + 1));
-  const ev = [];
-  for (let i = 0; i < roh.length; i++) {
-    const e = roh[i];
-    let slider = false;
-    if (e.pos % 4 === 0 && i > 0) {
-      if (typeof o.slider === 'number') { if (zielZeiten.length && e.zeit >= zielZeiten[0]) { zielZeiten.shift(); slider = true; } }
-      else slider = rng() < pSlider;
-    }
-    if (slider) {
-      let dauer = beat, w = 1;
-      if (stufeName === 'normal') w = zufallsInt(rng, 1, 2);
-      if (stufeName === 'hard' || stufeName === 'insane') {           // „längere Slider“
-        if (rng() < 0.5) { dauer = 2 * beat; w = zufallsInt(rng, 1, 2); } else w = zufallsInt(rng, 2, 3);
+  const stufeName = STUFEN[o.stufe] ? o.stufe : 'easy', stufe = STUFEN[stufeName];
+  const beat = 60000 / o.bpm, takt = 4 * beat, sech = beat / 4, off = o.offsetMs || 0;
+  const rh = SEGMENT_RHYTHMEN[stufeName];
+  const pSlider = { easy: 0.35, normal: 0.4, hard: 0.45, insane: 0.45 }[stufeName];
+  const maxW = stufeName === 'hard' || stufeName === 'insane' ? 3 : 2;
+  const segmente = [], ev = [];
+  let vorherKey = null, sliderGesamt = 0;
+  [...o.wort].forEach((ch, si) => {
+    const bits = zeichenBits(ch);
+    let wahl = null;
+    if (o.nurRhythmus) wahl = { key: 'alles', def: ALLES_AUTOMAT, entsch: [] };
+    else {
+      // Automat wählen: muss das Byte fehlerfrei akzeptieren; Abwechslung bevorzugt
+      const kand = mischen(rng, o.pool).filter(p => new Automaton(p.def).akzeptiert(bits));
+      kand.sort((a, b) => (a.key === vorherKey ? 1 : 0) - (b.key === vorherKey ? 1 : 0));
+      let beste = null;
+      for (const p of kand) {
+        const e = findeEntscheidungen(rng, new Automaton(p.def), bits, stufeName, stufe.entscheidungen);
+        if (e.length && (!beste || e.length > beste.entsch.length)) beste = { ...p, entsch: e };
+        if (beste && beste.entsch.length >= Math.min(stufe.entscheidungen, 2)) break;
       }
-      const ende = e.zeit + w * dauer;
-      if (ende + minAbstand <= endZeit) {
-        e.typ = 'slider'; e.dauerMs = dauer; e.wiederholungen = w;
-        ev.push(e);
-        while (i + 1 < roh.length && roh[i + 1].zeit < ende + minAbstand - 0.5) i++;
-        continue;
-      }
+      if (!beste) throw new Error(`Kein Automat im Pool akzeptiert „${ch}“ (${bits}) mit eindeutiger Entscheidung. Bitte mehr Automaten angeben (z. B. "rest3").`);
+      wahl = beste;
     }
-    ev.push(e);
-  }
+    vorherKey = wahl.key;
+    const start = off + 2 * takt + si * rh.laenge * sech;    // 2 Takte Intro
+    const muster = auswahl(rng, rh.muster);
+    const seg = { index: si, zeichen: ch, bits, key: wahl.key, automat: wahl.def, entscheidungen: wahl.entsch, start, letzteZeit: start + muster[7] * sech };
+    segmente.push(seg);
+    // Noten des Segments; Slider über gleich lange Folgen gleicher fester Bits
+    for (let i = 0; i < 8; i++) {
+      const zeit = start + muster[i] * sech;
+      if (seg.entscheidungen.includes(i)) { ev.push({ zeit, typ: 'entscheidung', ziel: bits[i], seg: si, pos: i }); continue; }
+      let j = i;
+      while (j + 1 < 8 && j - i < maxW && bits[j + 1] === bits[i] && !seg.entscheidungen.includes(j + 1) &&
+             muster[j + 1] - muster[j] === muster[i + 1] - muster[i] && muster[i + 1] - muster[i] >= 2) j++;
+      const zwang = o.nurRhythmus && sliderGesamt === 0 && si === Math.floor(o.wort.length / 2);
+      if (j > i && (zwang || rng() < pSlider)) {
+        ev.push({ zeit, typ: 'slider', zeichen: bits[i], seg: si, pos: i, wiederholungen: j - i, dauerMs: (muster[i + 1] - muster[i]) * sech });
+        sliderGesamt++; i = j;
+      } else ev.push({ zeit, typ: 'kreis', zeichen: bits[i], seg: si, pos: i });
+    }
+  });
 
-  // 3) Entscheidungen markieren
-  const modus = o.entscheidungen || 'normal';
-  const P = automat.entscheidungsZustaende();
-  const schlussEntscheidung = modus !== 'keine' && P.length > 0;
-  if (modus === 'normal') {
-    const [lo, hi] = stufe.entscheidungAlle;
-    let ziel = zufallsInt(rng, lo, hi), seit = 0;
-    for (const e of ev) {
-      seit += e.typ === 'slider' ? 1 + e.wiederholungen : 1;
-      const betont = (stufeName === 'easy' || stufeName === 'normal') ? e.pos === 0 : (e.pos === 0 || e.pos === 8);
-      if (e.typ === 'kreis' && betont && seit >= ziel) { e.typ = 'entscheidung'; seit = 0; ziel = zufallsInt(rng, lo, hi); }
-    }
-  }
-  ev.push({ zeit: endZeit, pos: 0, typ: schlussEntscheidung ? 'entscheidung' : 'kreis', schluss: true });
-
-  // 4) Zeichen per DP (rückwärts: welche Zustände führen sicher zum Ziel?)
-  const wdh = e => e.typ === 'slider' ? e.wiederholungen + 1 : 1;
-  const m = ev.length;
-  const bis = schlussEntscheidung ? m - 1 : m;
-  let zielMenge = new Set(schlussEntscheidung ? P : automat.ids.filter(q => automat.istEnd(q)));
-  const baueOk = (ziel) => {
-    const ok = new Array(bis + 1); ok[bis] = ziel;
-    for (let i = bis - 1; i >= 0; i--) {
-      const s = new Set();
-      for (const q of automat.ids) for (const z of alphabet) {
-        const p = automat.schrittMehrfach(q, z, wdh(ev[i]));
-        if (p !== null && ok[i + 1].has(p)) { s.add(q); break; }
-      }
-      ok[i] = s;
-    }
-    return ok;
-  };
-  let ok = baueOk(zielMenge);
-  // Unlösbar? Dann Slider vom Ende her in Kreise verwandeln (gleiche Zeichen hintereinander
-  // können das Ziel blockieren, z. B. „aa“ direkt vor der Schluss-Entscheidung).
-  for (let i = bis - 1; i >= 0 && !ok[0].has(automat.start); i--) {
-    if (ev[i].typ === 'slider') { ev[i].typ = 'kreis'; delete ev[i].dauerMs; delete ev[i].wiederholungen; ok = baueOk(zielMenge); }
-  }
-  if (!ok[0].has(automat.start)) {
-    console.warn('Generator: Ziel nicht erreichbar – erzeuge Noten ohne Zielbedingung.');
-    zielMenge = new Set(automat.ids); ok = baueOk(zielMenge);
-  }
-  // Reichweite: wie viele Zustände sind nach Ereignis i von p aus in bis zu 6 Schritten noch erreichbar?
-  // Zustände mit Reichweite 1 sind „Sackgassen“ (z. B. „…bb“ in 1-H2: danach nur noch b möglich).
-  const reich = (i, p) => {
-    const ges = new Set([p]); let front = [p];
-    for (let d = 1; d <= 6 && front.length; d++) {
-      const k = Math.min(i + 1 + d, bis), neu = [];
-      for (const x of front) for (const z of alphabet) { const y = automat.schritt(x, z); if (y !== null && ok[k].has(y) && !ges.has(y)) { ges.add(y); neu.push(y); } }
-      front = neu;
-    }
-    return ges.size;
-  };
-  let q = automat.start, letztesZ = null;
-  for (let i = 0; i < bis; i++) {
-    const e = ev[i]; let r = wdh(e);
-    const gueltig = rr => alphabet.filter(z => { const p = automat.schrittMehrfach(q, z, rr); return p !== null && ok[i + 1].has(p); });
-    let kand = gueltig(r);
-    // Ein Slider, der zwangsläufig in eine Sackgasse führt, wird (außer kurz vor Schluss) zum Kreis
-    if (e.typ === 'slider' && bis - i > 8 && kand.length && kand.every(z => reich(i, automat.schrittMehrfach(q, z, r)) <= 1)) {
-      const k1 = gueltig(1);
-      if (k1.some(z => reich(i, automat.schritt(q, z)) > 1)) { e.typ = 'kreis'; delete e.dauerMs; delete e.wiederholungen; r = 1; kand = k1; }
-    }
-    // Sackgassen meiden, solange es nicht kurz vor Schluss ist und eine Alternative gibt
-    if (bis - i > 8) { const offen = kand.filter(z => reich(i, automat.schrittMehrfach(q, z, r)) > 1); if (offen.length) kand = offen; }
-    if (!kand.length) kand = alphabet.filter(z => automat.schrittMehrfach(q, z, r) !== null);
-    if (!kand.length) kand = alphabet.slice();
-    // Abwechslung: Zeichen gewichtet nach der Reichweite danach, nicht zu oft dasselbe Zeichen
-    const gew = kand.map(c => { const f = reich(i, automat.schrittMehrfach(q, c, r)); return f * f * f + 0.01; });
-    let zz = rng() * gew.reduce((a, b) => a + b, 0), z = kand[kand.length - 1];
-    for (let j = 0; j < kand.length; j++) { zz -= gew[j]; if (zz <= 0) { z = kand[j]; break; } }
-    if (z === letztesZ && kand.length > 1 && rng() < 0.45) z = auswahl(rng, kand.filter(c => c !== z));
-    if (e.typ === 'entscheidung') {
-      const andere = alphabet.filter(y => y !== z);
-      const schlecht = andere.filter(y => { const p = automat.schritt(q, y); return p === null || !automat.lebendig.has(p); });
-      const rest = andere.filter(y => !schlecht.includes(y));
-      const anzahl = Math.min(alphabet.length, rng() < 0.25 ? 3 : 2);
-      const alt = [...mischen(rng, schlecht), ...mischen(rng, rest)].slice(0, anzahl - 1);
-      e.optionenZeichen = mischen(rng, [z, ...alt]); e.ziel = z;
-    } else e.zeichen = z;
-    q = automat.schrittMehrfach(q, z, r) ?? q;
-    letztesZ = z;
-  }
-  if (schlussEntscheidung) {
-    const e = ev[m - 1];
-    const gut = alphabet.filter(z => automat.istEnd(automat.schritt(q, z)));
-    const schlecht = alphabet.filter(z => !automat.istEnd(automat.schritt(q, z)));
-    if (gut.length && schlecht.length) {
-      const z = auswahl(rng, gut);
-      const alt = mischen(rng, schlecht).slice(0, alphabet.length > 2 && rng() < 0.3 ? 2 : 1);
-      e.optionenZeichen = mischen(rng, [z, ...alt]); e.ziel = z;
-    } else { e.typ = 'kreis'; e.zeichen = auswahl(rng, alphabet); }
-  }
-
-  // 5) Positionen als fließende Bahn
+  // Positionen als fließende Bahn (Nachbarn ≤ 25 % der Spielfeldbreite)
   const pfad = { x: 0.5, y: 0.5, w: rng() * Math.PI * 2 };
   const letzte = [];
   const imFeld = (p, rx = 0.03, ry = 0.05) => p.x >= rx && p.x <= 1 - rx && p.y >= ry && p.y <= 1 - ry;
@@ -586,32 +538,29 @@ function erzeugeNoten(automat, o) {
       const w = v < 8 ? pfad.w + (rng() - 0.5) * 1.3 : rng() * Math.PI * 2;
       const p = versetze(pfad, w, schritt);
       if (!imFeld(p, rand ? rand[0] : 0.03, rand ? rand[1] : 0.05)) continue;
-      const frei = letzte.every(l => relAbstand(l, p) >= 0.085);
-      if (frei) { pfad.w = w; return p; }
+      if (letzte.every(l => relAbstand(l, p) >= ABST)) { pfad.w = w; return p; }
       if (!best) best = { p, w };
     }
     if (best) { pfad.w = best.w; return best.p; }
-    // Notlösung: Richtung Mitte
     const w = Math.atan2((0.5 - pfad.y) / GEO.aspekt, 0.5 - pfad.x); pfad.w = w;
     return versetze(pfad, w, schritt);
   }
-  const merke = p => { letzte.push({ x: p.x, y: p.y }); if (letzte.length > 3) letzte.shift(); };
+  const ABST = 0.12;
+  const merke = p => { letzte.push({ x: p.x, y: p.y }); if (letzte.length > 5) letzte.shift(); };
   const r3 = v => Math.round(v * 1000) / 1000;
   const noten = [];
   let vorZeit = null, nachEntscheidung = false;
   for (const e of ev) {
-    const luecke = vorZeit === null ? 1 : (e.zeit - vorZeit) / beat;     // Abstand in Schlägen
-    let schritt = klemme(0.07 + luecke * 0.08, 0.09, 0.22);
-    if (e.typ === 'entscheidung') schritt = Math.min(schritt, 0.15);
-    if (nachEntscheidung) schritt = Math.min(schritt, 0.11);
+    const luecke = vorZeit === null ? 1 : (e.zeit - vorZeit) / beat;
+    let schritt = klemme(0.08 + luecke * 0.08, 0.12, 0.22);
+    if (e.typ === 'entscheidung') schritt = Math.min(schritt, 0.14);
+    if (nachEntscheidung) schritt = Math.min(schritt, 0.12);
+    const basis = { zeit: e.zeit, typ: e.typ, seg: e.seg, pos: e.pos };
     if (e.typ === 'entscheidung') {
-      const mitte = naechster(schritt, [0.17, 0.26]);
-      const senk = pfad.w + Math.PI / 2;
-      const k = e.optionenZeichen.length;
-      const versatz = k === 2 ? [-0.09, 0.09] : [-0.13, 0, 0.13];
-      const optionen = e.optionenZeichen.map((z, j) => { const p = versetze(mitte, senk, versatz[j]); return { zeichen: z, x: r3(p.x), y: r3(p.y) }; });
-      noten.push({ zeit: e.zeit, typ: 'entscheidung', optionen, ziel: e.ziel }); // ziel = vom Generator geplante Option (nur Info)
-      pfad.x = mitte.x; pfad.y = mitte.y; merke(mitte);
+      const mitte = naechster(schritt, [0.17, 0.26]), senk = pfad.w + Math.PI / 2;
+      const optionen = mischen(rng, ['0', '1']).map((z, j) => { const p = versetze(mitte, senk, j === 0 ? -0.095 : 0.095); return { zeichen: z, x: r3(p.x), y: r3(p.y) }; });
+      noten.push({ ...basis, optionen, ziel: e.ziel });
+      pfad.x = mitte.x; pfad.y = mitte.y; optionen.forEach(merke);
       vorZeit = e.zeit; nachEntscheidung = true;
     } else if (e.typ === 'slider') {
       const start = naechster(schritt);
@@ -620,127 +569,92 @@ function erzeugeNoten(automat, o) {
       let bahn = null;
       for (let v = 0; v < 24 && !bahn; v++) {
         const w = v === 0 ? pfad.w : pfad.w + (rng() - 0.5) * (1 + v * 0.3);
-        const ende = versetze(start, w, L);
-        const biege = (rng() - 0.5) * 0.12;
-        const mitte = versetze(versetze(start, w, L / 2), w + Math.PI / 2, biege);
+        const ende = versetze(start, w, L), mitte = versetze(versetze(start, w, L / 2), w + Math.PI / 2, (rng() - 0.5) * 0.12);
         if (imFeld(ende) && imFeld(mitte)) { bahn = [start, mitte, ende]; pfad.w = w; }
       }
       if (!bahn) { const ende = { x: start.x < 0.5 ? start.x + 0.15 : start.x - 0.15, y: start.y }; bahn = [start, { x: (start.x + ende.x) / 2, y: start.y }, ende]; }
-      noten.push({ zeit: e.zeit, typ: 'slider', zeichen: e.zeichen, x: r3(start.x), y: r3(start.y),
-        bahn: bahn.map(p => [r3(p.x), r3(p.y)]), wiederholungen: e.wiederholungen, dauerMs: e.dauerMs });
+      noten.push({ ...basis, zeichen: e.zeichen, x: r3(start.x), y: r3(start.y), bahn: bahn.map(p => [r3(p.x), r3(p.y)]), wiederholungen: e.wiederholungen, dauerMs: e.dauerMs });
       const aus = e.wiederholungen % 2 === 1 ? bahn[2] : bahn[0];
       if (e.wiederholungen % 2 === 0) pfad.w += Math.PI;
       pfad.x = aus.x; pfad.y = aus.y; merke(aus);
       vorZeit = e.zeit + e.wiederholungen * e.dauerMs; nachEntscheidung = false;
     } else {
       const p = naechster(schritt);
-      noten.push({ zeit: e.zeit, typ: 'kreis', zeichen: e.zeichen, x: r3(p.x), y: r3(p.y) });
+      noten.push({ ...basis, zeichen: e.zeichen, x: r3(p.x), y: r3(p.y) });
       pfad.x = p.x; pfad.y = p.y; merke(p);
       vorZeit = e.zeit; nachEntscheidung = false;
     }
   }
-  return noten;
+  return { segmente, noten };
+}
+
+/* ---------- Lese-Slots: jedes Bit in zeitlicher Folge (für Musik und Prüfungen) ---------- */
+function leseSlots(noten) {
+  const slots = [];
+  for (const n of noten) {
+    if (n.typ === 'kreis') slots.push({ zeit: n.zeit, zeichen: [n.zeichen], note: n, seg: n.seg, pos: n.pos });
+    else if (n.typ === 'entscheidung') slots.push({ zeit: n.zeit, zeichen: n.optionen.map(o => o.zeichen), note: n, seg: n.seg, pos: n.pos });
+    else for (let k = 0; k <= n.wiederholungen; k++) slots.push({ zeit: n.zeit + k * n.dauerMs, zeichen: [n.zeichen], note: n, seg: n.seg, pos: n.pos + k });
+  }
+  return slots.sort((a, b) => a.zeit - b.zeit);
 }
 
 /* =========================================================================
-   BeatmapLoader: prüft eine Beatmap (JSON), füllt Standardwerte, erzeugt bei
-   Bedarf die Noten, rundet alle Zeiten auf das Taktraster und rechnet das
-   Tempo um (Lernmodus, Half Time, Double Time).
+   BeatmapLoader: prüft eine Karte, erzeugt Segmente und Noten, kontrolliert
+   das Taktraster und rechnet das Tempo um.
+   Format: { titel, thema, wort, bpm, offsetMs, sterne, seed, vorlaufMs,
+             automaten: [Familie | Katalog-Schlüssel | eigener DEA], nurRhythmus, audio }
    ========================================================================= */
 const BeatmapLoader = {
   laden(json, opt = {}) {
     const bm = JSON.parse(JSON.stringify(json));
+    if (Array.isArray(bm.noten) && !bm.wort) throw new Error('Diese Beatmap hat das alte Format (a/b-Noten). Bitte "wort" und "automaten" angeben – siehe README.');
     bm.titel = String(bm.titel || 'Ohne Titel');
-    bm.sprache = String(bm.sprache || '');
-    bm.formal = String(bm.formal || '');
+    bm.wort = String(bm.wort || bm.loesungswort || '');
+    if (!bm.wort.length) throw new Error('Die Beatmap braucht ein Lösungswort ("wort").');
+    if (bm.wort.length > 40) throw new Error('Das Lösungswort ist zu lang (höchstens 40 Zeichen).');
+    const fremd = [...bm.wort].find(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) > 126);
+    if (fremd) throw new Error(`„${fremd}“ ist kein ASCII-Zeichen. Umlaute bitte umschreiben (Ä → AE, ß → SS).`);
+    bm.thema = String(bm.thema || '');
     bm.bpm = +bm.bpm > 0 ? +bm.bpm : 120;
     bm.offsetMs = Number.isFinite(+bm.offsetMs) ? +bm.offsetMs : 0;
     bm.sterne = klemme(Math.round(+bm.sterne || 1), 1, 5);
     bm.stufe = STUFEN[bm.stufe] ? bm.stufe : stufeAusSternen(bm.sterne);
-    bm.seed = Number.isFinite(+bm.seed) && bm.seed !== null ? (+bm.seed >>> 0) : textHash(bm.titel);
-    if (!bm.automat) {
-      // Ohne Automat: ein Zustand, der alles akzeptiert (reiner Rhythmus)
-      const zeichen = new Set();
-      (bm.noten || []).forEach(n => n.optionen ? n.optionen.forEach(o => zeichen.add(String(o.zeichen))) : zeichen.add(String(n.zeichen || 'a')));
-      if (!zeichen.size) zeichen.add('a').add('b');
-      bm.automat = { typ: 'DEA', alphabet: [...zeichen], zustaende: [{ id: 'q0', x: 0.5, y: 0.5 }], start: 'q0', endzustaende: ['q0'],
-        uebergaenge: [...zeichen].map(z => ({ von: 'q0', zeichen: z, nach: 'q0' })) };
-      bm.nurRhythmus = true;
-    }
-    const automat = new Automaton(bm.automat);
-    const beat = 60000 / bm.bpm;
-
-    let noten = Array.isArray(bm.noten) && bm.noten.length ? bm.noten : null;
-    if (!noten) {
-      if (!bm.generator) throw new Error('Die Beatmap enthält keine "noten" (und "generator" ist nicht true).');
-      noten = erzeugeNoten(automat, { bpm: bm.bpm, offsetMs: bm.offsetMs, laengeMs: (+bm.laengeS || 70) * 1000, seed: bm.seed,
-        stufe: bm.stufe, entscheidungen: bm.entscheidungen, slider: bm.slider });
-    }
-    // Normalisieren und prüfen
-    noten = noten.map((n, i) => {
-      const typ = n.typ || 'kreis';
-      const x = klemme(+n.x || 0.5, 0, 1), y = klemme(+n.y || 0.5, 0, 1);
-      if (typ === 'entscheidung') {
-        if (!Array.isArray(n.optionen) || n.optionen.length < 2) throw new Error('Note ' + (i + 1) + ': Entscheidung braucht mindestens 2 Optionen.');
-        return { zeit: +n.zeit, typ, ziel: n.ziel !== undefined ? String(n.ziel) : undefined,
-          optionen: n.optionen.map(o => ({ zeichen: String(o.zeichen), x: klemme(+o.x, 0, 1), y: klemme(+o.y, 0, 1) })) };
-      }
-      if (typ === 'slider') {
-        let bahn = Array.isArray(n.bahn) && n.bahn.length >= 2 ? n.bahn.map(p => [klemme(+p[0], 0, 1), klemme(+p[1], 0, 1)]) : [[x, y], [klemme(x + 0.15, 0, 1), y]];
-        return { zeit: +n.zeit, typ, zeichen: String(n.zeichen), x: bahn[0][0], y: bahn[0][1], bahn,
-          wiederholungen: Math.max(1, Math.round(+n.wiederholungen || 1)), dauerMs: Math.max(1, +n.dauerMs || beat) };
-      }
-      if (typ !== 'kreis') console.warn('Note ' + (i + 1) + ': unbekannter Typ "' + typ + '" – wird als Kreis behandelt.');
-      return { zeit: +n.zeit, typ: 'kreis', zeichen: String(n.zeichen), x, y };
-    }).filter(n => Number.isFinite(n.zeit));
-
-    // IMMER IM BEAT: alle Zeiten auf das Raster offsetMs + n · (60000/bpm) · unterteilung
-    const raster = beat * STUFEN[bm.stufe].unterteilung;
-    const aufRaster = t => bm.offsetMs + Math.round((t - bm.offsetMs) / raster) * raster;
+    bm.seed = Number.isFinite(+bm.seed) && bm.seed !== null ? (+bm.seed >>> 0) : textHash(bm.titel + bm.wort);
+    const pool = poolAufloesen(Array.isArray(bm.automaten) && bm.automaten.length ? bm.automaten : STANDARD_POOL[bm.stufe]);
+    const { segmente, noten } = erzeugeKarte({ wort: bm.wort, pool, bpm: bm.bpm, offsetMs: bm.offsetMs, seed: bm.seed, stufe: bm.stufe, nurRhythmus: !!bm.nurRhythmus });
+    // IMMER IM BEAT: alle Zeiten liegen auf offsetMs + n · (60000/bpm) · unterteilung
+    const raster = 60000 / bm.bpm * STUFEN[bm.stufe].unterteilung;
     let abweichungen = 0;
+    const aufRaster = t => bm.offsetMs + Math.round((t - bm.offsetMs) / raster) * raster;
     for (const n of noten) {
       const neu = aufRaster(n.zeit);
-      if (Math.abs(neu - n.zeit) > 0.5) { abweichungen++; console.warn(`Beatmap "${bm.titel}": Note bei ${n.zeit.toFixed(1)} ms auf Raster ${neu.toFixed(1)} ms gerundet (Abweichung ${(n.zeit - neu).toFixed(1)} ms).`); }
+      if (Math.abs(neu - n.zeit) > 0.5) { abweichungen++; console.warn(`Beatmap "${bm.titel}": Note bei ${n.zeit.toFixed(1)} ms auf ${neu.toFixed(1)} ms gerundet.`); }
       n.zeit = neu;
-      if (n.typ === 'slider') {
-        const d = Math.max(raster, Math.round(n.dauerMs / raster) * raster);
-        if (Math.abs(d - n.dauerMs) > 0.5) console.warn(`Beatmap "${bm.titel}": Slider-Dauer ${n.dauerMs} ms auf ${d.toFixed(1)} ms gerundet, damit das Ende im Takt liegt.`);
-        n.dauerMs = d;
-      }
-      // Entscheidungen sollen auf betonten Schlägen liegen
-      if (n.typ === 'entscheidung') {
-        const imTakt = ((n.zeit - bm.offsetMs) / beat) % 4;
-        if (Math.min(Math.abs(imTakt), Math.abs(imTakt - 2), Math.abs(imTakt - 4)) > 0.01) console.info(`Beatmap "${bm.titel}": Entscheidung bei ${Math.round(n.zeit)} ms liegt nicht auf einem betonten Schlag.`);
-      }
-      const zeichen = n.typ === 'entscheidung' ? n.optionen.map(o => o.zeichen) : [n.zeichen];
-      for (const z of zeichen) if (!automat.alphabet.includes(z)) console.warn(`Beatmap "${bm.titel}": Zeichen "${z}" gehört nicht zum Alphabet des Automaten.`);
+      if (n.dauerMs) n.dauerMs = Math.max(raster, Math.round(n.dauerMs / raster) * raster);
     }
-    noten.sort((a, b) => a.zeit - b.zeit);
-    if (!noten.length) throw new Error('Die Beatmap enthält keine gültigen Noten.');
-
-    // Tempo umrechnen (Lernmodus 0,5 · Half Time 0,75 · Double Time 1,5)
     const tempo = opt.tempo || 1;
     bm.tempo = tempo;
     if (tempo !== 1) {
       for (const n of noten) { n.zeit /= tempo; if (n.dauerMs) n.dauerMs /= tempo; }
+      for (const s of segmente) { s.start /= tempo; s.letzteZeit /= tempo; }
       bm.bpm *= tempo; bm.offsetMs /= tempo;
     }
-    bm.automatObj = automat;
+    bm.segmente = segmente.map(s => ({ ...s, automatObj: new Automaton(s.automat) }));
     bm.noten = noten;
+    bm.nurRhythmus = !!bm.nurRhythmus;
     bm.vorlaufMs = +bm.vorlaufMs > 0 ? +bm.vorlaufMs : STUFEN[bm.stufe].vorlauf;
     bm.slots = leseSlots(noten);
     bm.ersteZeit = bm.slots[0].zeit;
     bm.letzteZeit = bm.slots[bm.slots.length - 1].zeit;
-    bm.endeMs = bm.letzteZeit + 4 * (60000 / bm.bpm) + 400;  // ein Takt Ausklang
-    bm.plan = planeOptimalenWeg(automat, bm.slots);
+    bm.endeMs = bm.letzteZeit + 4 * (60000 / bm.bpm) + 400;
     bm.rasterAbweichungen = abweichungen;
-    if (!bm.plan.akzeptierbar) console.warn(`Beatmap "${bm.titel}": Mit diesen Noten kann der Automat kein Wort akzeptieren!`);
     return bm;
   },
 };
 
 /* =========================================================================
-   Scoring: Punkte, Combo, Genauigkeit, Lebensleiste, Rang (Abschnitt 7)
+   Scoring: Punkte, Combo, Genauigkeit, Lebensleiste
    ========================================================================= */
 class Scoring {
   constructor() {
@@ -749,16 +663,13 @@ class Scoring {
     this.leben = 1; this.logikfehler = 0;
     this.zaehler = { 300: 0, 100: 0, 50: 0, miss: 0 };
   }
-  // Treffer im Zeitfenster; logisch = Übergang vorhanden
   treffer(wert, logisch) {
     this.bewertet++; this.summeRhythmus += wert; this.zaehler[wert]++;
     if (logisch) {
       this.punkte += Math.floor(wert * (1 + this.combo / 25));
       this.combo++; this.maxCombo = Math.max(this.maxCombo, this.combo);
       this.leben += wert === 300 ? 0.04 : wert === 100 ? 0.02 : 0.01;
-    } else {
-      this.logikfehler++; this.combo = 0; this.leben -= 0.2;
-    }
+    } else { this.logikfehler++; this.combo = 0; this.leben -= 0.2; }
     this.leben = Math.min(1, this.leben);
   }
   miss() { this.bewertet++; this.zaehler.miss++; this.combo = 0; this.leben -= 0.05; }
@@ -767,13 +678,12 @@ class Scoring {
 }
 const RANG_REIHE = ['D', 'C', 'B', 'A', 'S', 'SS'];
 const RANG_FARBEN = { SS: '#ffe066', S: '#ffd23f', A: '#3ddc84', B: '#3d9bff', C: '#b26bff', D: '#ff3d6e' };
-function berechneRang({ akzeptiert, genauigkeit, logikfehler, abgebrochen }) {
+function berechneRang({ anteil, genauigkeit, logikfehler, abgebrochen }) {
   if (abgebrochen) return 'D';
-  if (!akzeptiert) return 'C';
-  if (genauigkeit >= 99.9999 && logikfehler === 0) return 'SS';
-  if (genauigkeit >= 95 && logikfehler === 0) return 'S';
-  if (genauigkeit >= 90) return 'A';
-  if (genauigkeit >= 80) return 'B';
+  if (anteil >= 1 && genauigkeit >= 99.9999 && logikfehler === 0) return 'SS';
+  if (anteil >= 1 && genauigkeit >= 95 && logikfehler === 0) return 'S';
+  if (anteil >= 0.9 && genauigkeit >= 90) return 'A';
+  if (anteil >= 0.75 && genauigkeit >= 80) return 'B';
   return 'C';
 }
 const MODS = {
@@ -786,64 +696,19 @@ const MODS = {
 function modFaktor(mods) { let f = 1; for (const m of mods) f *= MODS[m] ? MODS[m].faktor : 1; return f; }
 
 /* =========================================================================
-   LEVEL (Abschnitt 11). Alle Automaten minimal; Noten kommen vom Generator.
+   LEVEL: Lösungswort + Automaten-Familien. Noten und Musik erzeugt der Generator.
    ========================================================================= */
 const LEVEL = [
-  { id: '0-1', welt: 0, titel: '0-1 Nur Rhythmus', sprache: 'Kein Automat – nur Rhythmus', formal: 'Triff die Kreise im Takt und folge dem Slider.',
-    bpm: 100, sterne: 1, seed: 101, laengeS: 60, generator: true, entscheidungen: 'keine', slider: 1, nurRhythmus: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'], zustaende: [{ id: 'q0', x: 0.5, y: 0.5 }], start: 'q0', endzustaende: ['q0'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q0' }, { von: 'q0', zeichen: 'b', nach: 'q0' }] } },
-  { id: '0-2', welt: 0, titel: '0-2 Ein Zustand', sprache: 'Alle Wörter aus a und b', formal: 'L = {a,b}*',
-    bpm: 105, sterne: 1, seed: 202, laengeS: 60, generator: true, entscheidungen: 'keine',
-    automat: { typ: 'DEA', alphabet: ['a', 'b'], zustaende: [{ id: 'q0', x: 0.5, y: 0.55 }], start: 'q0', endzustaende: ['q0'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q0' }, { von: 'q0', zeichen: 'b', nach: 'q0' }] } },
-  { id: '0-3', welt: 0, titel: '0-3 Erste Entscheidung', sprache: 'Wörter, die mindestens ein a enthalten', formal: 'L = { w ∈ {a,b}* | w enthält ein a }',
-    bpm: 110, sterne: 1, seed: 303, laengeS: 62, generator: true, entscheidungen: 'ende',
-    automat: { typ: 'DEA', alphabet: ['a', 'b'], zustaende: [{ id: 'q0', x: 0.28, y: 0.55 }, { id: 'q1', x: 0.72, y: 0.55 }], start: 'q0', endzustaende: ['q1'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q1' }, { von: 'q0', zeichen: 'b', nach: 'q0' }, { von: 'q1', zeichen: 'a', nach: 'q1' }, { von: 'q1', zeichen: 'b', nach: 'q1' }] } },
-  { id: '1-1', welt: 1, titel: '1-1 Gerade Anzahl b', sprache: 'Wörter mit gerader Anzahl b', formal: 'L = { w ∈ {a,b}* | Anzahl b in w ist gerade }',
-    bpm: 120, sterne: 1, seed: 1101, laengeS: 64, generator: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'], zustaende: [{ id: 'q0', x: 0.3, y: 0.5 }, { id: 'q1', x: 0.7, y: 0.5 }], start: 'q0', endzustaende: ['q0'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q0' }, { von: 'q0', zeichen: 'b', nach: 'q1' }, { von: 'q1', zeichen: 'a', nach: 'q1' }, { von: 'q1', zeichen: 'b', nach: 'q0' }] } },
-  { id: '1-2', welt: 1, titel: '1-2 Endet auf ab', sprache: 'Wörter, die auf ab enden', formal: 'L = { w ∈ {a,b}* | w endet auf ab }',
-    bpm: 130, sterne: 2, seed: 1202, laengeS: 66, generator: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'],
-      zustaende: [{ id: 'q0', x: 0.18, y: 0.62 }, { id: 'q1', x: 0.5, y: 0.3 }, { id: 'q2', x: 0.82, y: 0.62 }], start: 'q0', endzustaende: ['q2'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q1' }, { von: 'q0', zeichen: 'b', nach: 'q0' }, { von: 'q1', zeichen: 'a', nach: 'q1' },
-        { von: 'q1', zeichen: 'b', nach: 'q2' }, { von: 'q2', zeichen: 'a', nach: 'q1' }, { von: 'q2', zeichen: 'b', nach: 'q0' }] } },
-  { id: '1-3', welt: 1, titel: '1-3 Teilwort aba', sprache: 'Wörter, die das Teilwort aba enthalten', formal: 'L = { w ∈ {a,b}* | aba ist Teilwort von w }',
-    bpm: 140, sterne: 3, seed: 1303, laengeS: 70, generator: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'],
-      zustaende: [{ id: 'q0', x: 0.13, y: 0.45 }, { id: 'q1', x: 0.4, y: 0.22 }, { id: 'q2', x: 0.6, y: 0.66 }, { id: 'q3', x: 0.87, y: 0.35 }], start: 'q0', endzustaende: ['q3'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q1' }, { von: 'q0', zeichen: 'b', nach: 'q0' }, { von: 'q1', zeichen: 'a', nach: 'q1' }, { von: 'q1', zeichen: 'b', nach: 'q2' },
-        { von: 'q2', zeichen: 'a', nach: 'q3' }, { von: 'q2', zeichen: 'b', nach: 'q0' }, { von: 'q3', zeichen: 'a', nach: 'q3' }, { von: 'q3', zeichen: 'b', nach: 'q3' }] } },
-  { id: '1-4', welt: 1, titel: '1-4 Ohne bb', sprache: 'Wörter, die kein bb enthalten', formal: 'L = { w ∈ {a,b}* | bb ist kein Teilwort von w }',
-    bpm: 140, sterne: 3, seed: 1404, laengeS: 70, generator: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'], zustaende: [{ id: 'q0', x: 0.3, y: 0.5 }, { id: 'q1', x: 0.7, y: 0.5 }], start: 'q0', endzustaende: ['q0', 'q1'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q0' }, { von: 'q0', zeichen: 'b', nach: 'q1' }, { von: 'q1', zeichen: 'a', nach: 'q0' }] } },
-  { id: '1-5', welt: 1, boss: true, titel: '1-5 Boss: Durch 3 teilbar', sprache: 'Binärzahlen, die durch 3 teilbar sind', formal: 'L = { w ∈ {0,1}* | w als Binärzahl ist durch 3 teilbar }',
-    bpm: 150, sterne: 4, seed: 1505, laengeS: 75, generator: true,
-    automat: { typ: 'DEA', alphabet: ['0', '1'],
-      zustaende: [{ id: 'q0', x: 0.17, y: 0.5, beschriftung: 'Rest 0' }, { id: 'q1', x: 0.5, y: 0.5, beschriftung: 'Rest 1' }, { id: 'q2', x: 0.83, y: 0.5, beschriftung: 'Rest 2' }],
-      start: 'q0', endzustaende: ['q0'],
-      // neuer Rest = (2 · Rest + Ziffer) mod 3
-      uebergaenge: [{ von: 'q0', zeichen: '0', nach: 'q0' }, { von: 'q0', zeichen: '1', nach: 'q1' }, { von: 'q1', zeichen: '0', nach: 'q2' },
-        { von: 'q1', zeichen: '1', nach: 'q0' }, { von: 'q2', zeichen: '0', nach: 'q1' }, { von: 'q2', zeichen: '1', nach: 'q2' }] } },
-  { id: '1-H1', welt: 'H', titel: '1-H1 Endet auf abb', sprache: 'Wörter, die auf abb enden', formal: 'L = { w ∈ {a,b}* | w endet auf abb }',
-    bpm: 155, sterne: 4, seed: 1611, laengeS: 75, generator: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'],
-      zustaende: [{ id: 'q0', x: 0.12, y: 0.64 }, { id: 'q1', x: 0.36, y: 0.24 }, { id: 'q2', x: 0.64, y: 0.24 }, { id: 'q3', x: 0.88, y: 0.64 }], start: 'q0', endzustaende: ['q3'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q1' }, { von: 'q0', zeichen: 'b', nach: 'q0' }, { von: 'q1', zeichen: 'a', nach: 'q1' }, { von: 'q1', zeichen: 'b', nach: 'q2' },
-        { von: 'q2', zeichen: 'a', nach: 'q1' }, { von: 'q2', zeichen: 'b', nach: 'q3' }, { von: 'q3', zeichen: 'a', nach: 'q1' }, { von: 'q3', zeichen: 'b', nach: 'q0' }] } },
-  { id: '1-H2', welt: 'H', titel: '1-H2 Teilwort aab oder bba', sprache: 'Wörter, die aab oder bba enthalten', formal: 'L = { w ∈ {a,b}* | aab oder bba ist Teilwort von w }',
-    bpm: 165, sterne: 4, seed: 1622, laengeS: 78, generator: true,
-    automat: { typ: 'DEA', alphabet: ['a', 'b'],
-      zustaende: [{ id: 'q0', x: 0.1, y: 0.5, beschriftung: 'Anfang' }, { id: 'q1', x: 0.36, y: 0.2, beschriftung: '…a' }, { id: 'q2', x: 0.66, y: 0.2, beschriftung: '…aa' },
-        { id: 'q3', x: 0.36, y: 0.8, beschriftung: '…b' }, { id: 'q4', x: 0.66, y: 0.8, beschriftung: '…bb' }, { id: 'q5', x: 0.9, y: 0.5, beschriftung: 'gefunden' }],
-      start: 'q0', endzustaende: ['q5'],
-      uebergaenge: [{ von: 'q0', zeichen: 'a', nach: 'q1' }, { von: 'q0', zeichen: 'b', nach: 'q3' }, { von: 'q1', zeichen: 'a', nach: 'q2' }, { von: 'q1', zeichen: 'b', nach: 'q3' },
-        { von: 'q2', zeichen: 'a', nach: 'q2' }, { von: 'q2', zeichen: 'b', nach: 'q5' }, { von: 'q3', zeichen: 'a', nach: 'q1' }, { von: 'q3', zeichen: 'b', nach: 'q4' },
-        { von: 'q4', zeichen: 'a', nach: 'q5' }, { von: 'q4', zeichen: 'b', nach: 'q4' }, { von: 'q5', zeichen: 'a', nach: 'q5' }, { von: 'q5', zeichen: 'b', nach: 'q5' }] } },
+  { id: '0-1', welt: 0, titel: '0-1 Nur Rhythmus', thema: 'Bits im Takt: 8 Bits ergeben einen Buchstaben', wort: 'HALLO', bpm: 100, sterne: 1, seed: 101, nurRhythmus: true },
+  { id: '0-2', welt: 0, titel: '0-2 Gerade oder ungerade', thema: 'Gerade / ungerade Anzahl Einsen', wort: 'GUTEN TAG', bpm: 105, sterne: 1, seed: 202, automaten: ['paritaet1'] },
+  { id: '0-3', welt: 0, titel: '0-3 Das letzte Bit', thema: 'Endet auf 0 / 1, gerade / ungerade Anzahl Nullen', wort: 'ENDE GUT', bpm: 110, sterne: 1, seed: 303, automaten: ['endet1', 'paritaet0'] },
+  { id: '1-1', welt: 1, titel: '1-1 Rest beim Teilen durch 3', thema: 'Binärzahlen modulo 3', wort: 'ZUSTAENDE', bpm: 120, sterne: 2, seed: 1101, automaten: ['rest3'] },
+  { id: '1-2', welt: 1, titel: '1-2 Endungen', thema: 'Wörter, die auf zwei bestimmte Bits enden', wort: 'EINGABEBAND', bpm: 130, sterne: 2, seed: 1202, automaten: ['endet2', 'paritaet1'] },
+  { id: '1-3', welt: 1, titel: '1-3 Teilwörter', thema: 'enthält 00 / 11 oder enthält es nicht', wort: 'ENDLICHE AUTOMATEN', bpm: 140, sterne: 3, seed: 1303, automaten: ['teilwort2', 'endet2'] },
+  { id: '1-4', welt: 1, titel: '1-4 Zählen', thema: 'Anzahl der Einsen modulo 3, Rest durch 3', wort: 'FORMALE SPRACHEN', bpm: 140, sterne: 3, seed: 1404, automaten: ['eins3', 'rest3', 'paritaet0'] },
+  { id: '1-5', welt: 1, boss: true, titel: '1-5 Boss: Alles gemischt', thema: 'Alle Automaten aus Welt 1', wort: 'INFORMATIK IST TOLL', bpm: 150, sterne: 4, seed: 1505, automaten: ['rest3', 'endet2', 'teilwort2', 'eins3', 'paritaet1'] },
+  { id: '1-H1', welt: 'H', titel: '1-H1 Rest beim Teilen durch 5', thema: 'Binärzahlen modulo 5, Endungen mit 3 Bits', wort: 'ALPHABET UND WORT', bpm: 155, sterne: 4, seed: 1611, automaten: ['rest5', 'endet3'] },
+  { id: '1-H2', welt: 'H', titel: '1-H2 Lange Muster', thema: 'Teilwörter und Endungen mit 3 Bits', wort: 'REGULAERE SPRACHEN', bpm: 165, sterne: 4, seed: 1622, automaten: ['teilwort3', 'endet3'] },
 ];
 const WELTEN = [
   { welt: 0, titel: 'Welt 0 – Tutorial' },
@@ -852,19 +717,19 @@ const WELTEN = [
 ];
 
 /* =========================================================================
-   Selbsttests (Abschnitt 13): laufen beim Start in der Konsole.
+   Selbsttests: laufen beim Start in der Konsole und mit node tests/kern.test.js
    ========================================================================= */
-const SPRACH_PRUEFUNG = {
-  '0-2': () => true,
-  '0-3': w => w.includes('a'),
-  '1-1': w => (w.match(/b/g) || []).length % 2 === 0,
-  '1-2': w => w.endsWith('ab'),
-  '1-3': w => w.includes('aba'),
-  '1-4': w => !w.includes('bb'),
-  '1-5': w => (w === '' ? 0 : parseInt(w, 2)) % 3 === 0,
-  '1-H1': w => w.endsWith('abb'),
-  '1-H2': w => w.includes('aab') || w.includes('bba'),
-};
+function katalogPruefung(key) {
+  const n = w => w === '' ? 0 : parseInt(w, 2), anzahl = (w, z) => w.split(z).length - 1;
+  let m;
+  if ((m = key.match(/^(un)?gerade([01])$/))) return w => anzahl(w, m[2]) % 2 === (m[1] ? 1 : 0);
+  if ((m = key.match(/^eins3_(\d)$/))) return w => anzahl(w, '1') % 3 === +m[1];
+  if ((m = key.match(/^rest(\d)_(\d)$/))) return w => n(w) % +m[1] === +m[2];
+  if ((m = key.match(/^endet_([01]+)$/))) return w => w.endsWith(m[1]);
+  if ((m = key.match(/^enthaelt_([01]+)$/))) return w => w.includes(m[1]);
+  if ((m = key.match(/^ohne_([01]+)$/))) return w => !w.includes(m[1]);
+  return null;
+}
 function alleWoerter(alphabet, maxLaenge) {
   const liste = ['']; let schicht = [''];
   for (let l = 1; l <= maxLaenge; l++) { const neu = []; for (const w of schicht) for (const z of alphabet) neu.push(w + z); liste.push(...neu); schicht = neu; }
@@ -873,44 +738,43 @@ function alleWoerter(alphabet, maxLaenge) {
 function selbsttests() {
   const erg = [];
   const pruefe = (name, ok, info = '') => erg.push({ name, ok: !!ok, info });
-  const def = id => LEVEL.find(l => l.id === id);
-  const a11 = new Automaton(def('1-1').automat), a15 = new Automaton(def('1-5').automat);
-  pruefe('1-1 akzeptiert "abba"', a11.akzeptiert('abba'));
-  pruefe('1-1 lehnt "ab" ab', !a11.akzeptiert('ab'));
-  pruefe('1-5 akzeptiert "110" (6)', a15.akzeptiert('110'));
-  pruefe('1-5 lehnt "111" (7) ab', !a15.akzeptiert('111'));
-  // Jeder Automat gegen seine Sprache, alle Wörter bis Länge 8
-  for (const [id, sprache] of Object.entries(SPRACH_PRUEFUNG)) {
-    const a = new Automaton(def(id).automat);
-    const falsch = alleWoerter(a.alphabet, 8).find(w => a.akzeptiert(w) !== sprache(w));
-    pruefe(`Automat ${id} erkennt genau seine Sprache (alle Wörter bis Länge 8)`, falsch === undefined, falsch !== undefined ? 'Gegenbeispiel: "' + falsch + '"' : '');
+  const a3 = new Automaton(KATALOG.rest3_0);
+  pruefe('„Durch 3 teilbar“ akzeptiert "110" (6)', a3.akzeptiert('110'));
+  pruefe('„Durch 3 teilbar“ lehnt "111" (7) ab', !a3.akzeptiert('111'));
+  pruefe('ASCII: "H" = 01001000, zurück = "H"', zeichenBits('H') === '01001000' && bitsZeichen('01001000') === 'H');
+  const woerter = alleWoerter(['0', '1'], 8);
+  for (const key of Object.keys(KATALOG)) {
+    const a = new Automaton(KATALOG[key]), sprache = katalogPruefung(key);
+    const falsch = woerter.find(w => a.akzeptiert(w) !== sprache(w));
+    pruefe(`Katalog ${key}: erkennt genau „${a.sprache}“ und ist minimal`, falsch === undefined && istMinimal(a), falsch !== undefined ? 'Gegenbeispiel "' + falsch + '"' : istMinimal(a) ? '' : 'nicht minimal');
   }
-  // Generator: lösbar, im Raster, fließend, richtige Schluss-Entscheidung
   for (const lv of LEVEL) {
     const bm = BeatmapLoader.laden(lv);
-    const a = bm.automatObj, beat = 60000 / bm.bpm, raster = beat * STUFEN[bm.stufe].unterteilung;
-    pruefe(`${lv.id}: Karte ist lösbar (akzeptierbar ohne Logikfehler)`, bm.plan.akzeptierbar && bm.plan.fehlerfrei && bm.plan.endAkzeptiert);
-    const imRaster = bm.slots.every(s => { const n = (s.zeit - bm.offsetMs) / raster; return Math.abs(n - Math.round(n)) < 1e-6; });
-    pruefe(`${lv.id}: alle Noten, Slider-Enden und Entscheidungen im Taktraster`, imRaster && bm.rasterAbweichungen === 0);
+    const beat = 60000 / bm.bpm, raster = beat * STUFEN[bm.stufe].unterteilung;
+    // Perfekter Durchlauf: Ziel-Bits lesen → jedes Segment akzeptiert und ergibt das Wort
+    let wort = '', alleAkz = true, eindeutigAlle = true, minE = 9;
+    bm.segmente.forEach((s, i) => {
+      const bits = bm.slots.filter(sl => sl.seg === i).sort((x, y) => x.pos - y.pos).map(sl => sl.note.typ === 'entscheidung' ? sl.note.ziel : sl.zeichen[0]).join('');
+      wort += bitsZeichen(bits);
+      if (!s.automatObj.akzeptiert(bits)) alleAkz = false;
+      if (!bm.nurRhythmus && !eindeutig(s.automatObj, bits, s.entscheidungen)) eindeutigAlle = false;
+      minE = Math.min(minE, s.entscheidungen.length);
+    });
+    pruefe(`${lv.id}: perfektes Spiel ergibt „${lv.wort}“, alle Automaten akzeptieren`, wort === lv.wort && alleAkz, wort);
+    if (!bm.nurRhythmus) pruefe(`${lv.id}: jede Entscheidung ist eindeutig (nur die richtigen Bits werden akzeptiert)`, eindeutigAlle && minE >= 1, 'min. ' + minE + ' Entscheidung(en) pro Buchstabe');
+    pruefe(`${lv.id}: 8 Bits pro Buchstabe`, bm.slots.length === 8 * lv.wort.length);
+    const imRaster = bm.slots.every(s => { const k = (s.zeit - bm.offsetMs) / raster; return Math.abs(k - Math.round(k)) < 1e-6; });
+    pruefe(`${lv.id}: alle Noten und Slider-Enden im Taktraster`, imRaster && bm.rasterAbweichungen === 0);
+    const takt = 4 * beat;
+    pruefe(`${lv.id}: jeder Automatenwechsel auf einem Taktanfang`, bm.segmente.every(s => { const k = (s.start - bm.offsetMs) / takt; return Math.abs(k - Math.round(k)) < 1e-6; }));
     const dauer = bm.endeMs / 1000;
-    pruefe(`${lv.id}: Länge 60–90 s`, dauer >= 58 && dauer <= 92, dauer.toFixed(1) + ' s');
-    // Abstand benachbarter Noten (≤ 25 % Spielfeldbreite)
+    pruefe(`${lv.id}: Länge 35–95 s`, dauer >= 35 && dauer <= 95, dauer.toFixed(1) + ' s');
     const ein = n => n.typ === 'entscheidung' ? n.optionen : [n];
-    const aus = n => n.typ === 'entscheidung' ? n.optionen : n.typ === 'slider' ? [ (n.wiederholungen % 2 ? { x: n.bahn[n.bahn.length - 1][0], y: n.bahn[n.bahn.length - 1][1] } : n) ] : [n];
+    const aus = n => n.typ === 'entscheidung' ? n.optionen : n.typ === 'slider' ? [(n.wiederholungen % 2 ? { x: n.bahn[n.bahn.length - 1][0], y: n.bahn[n.bahn.length - 1][1] } : n)] : [n];
     let maxAbst = 0;
     for (let i = 1; i < bm.noten.length; i++) for (const p of aus(bm.noten[i - 1])) for (const q of ein(bm.noten[i])) maxAbst = Math.max(maxAbst, relAbstand(p, q));
     pruefe(`${lv.id}: benachbarte Noten höchstens 25 % auseinander`, maxAbst <= 0.2501, 'max ' + (maxAbst * 100).toFixed(1) + ' %');
-    const letzte = bm.noten[bm.noten.length - 1];
-    if (a.entscheidungsZustaende().length && lv.entscheidungen !== 'keine') {
-      // Geplanten Weg des Generators nachgehen (bei Entscheidungen die Option „ziel“)
-      let vor = a.start;
-      for (const s of bm.slots.slice(0, -1)) vor = a.schritt(vor, s.note.typ === 'entscheidung' ? s.note.ziel : s.zeichen[0]);
-      const akz = letzte.typ === 'entscheidung' ? letzte.optionen.filter(o => a.istEnd(a.schritt(vor, o.zeichen))).length : -1;
-      pruefe(`${lv.id}: letzte Note ist Entscheidung mit genau einer akzeptierenden Option`, akz === 1);
-    }
-    const anzahlE = bm.noten.filter(n => n.typ === 'entscheidung').length;
-    if (lv.entscheidungen === undefined) pruefe(`${lv.id}: enthält Entscheidungen`, anzahlE >= 3, anzahlE + ' Entscheidungen');
-    if (lv.id === '0-1') pruefe('0-1: genau ein Slider, keine Entscheidung', bm.noten.filter(n => n.typ === 'slider').length === 1 && anzahlE === 0);
+    if (lv.id === '0-1') pruefe('0-1: mindestens ein Slider, keine Entscheidung', bm.noten.some(n => n.typ === 'slider') && !bm.noten.some(n => n.typ === 'entscheidung'));
   }
   return erg;
 }
@@ -1120,6 +984,7 @@ class Effekte {
   fehler() { if (!this.ok) return; const a = this.audio, t = a.ctx.currentTime; Klang.ton(a, a.sfxGain, t, 110, 0.28, { welle: 'square', lautst: 0.16, filter: 900 }); Klang.ton(a, a.sfxGain, t, 116, 0.28, { welle: 'square', lautst: 0.12, filter: 900 }); }
   akzeptiert() { if (!this.ok) return; const a = this.audio, t = a.ctx.currentTime; [72, 76, 79, 84].forEach((m, i) => Klang.ton(a, a.sfxGain, t + i * 0.09, midiFreq(m), 0.5, { welle: 'triangle', lautst: 0.22 })); }
   abgelehnt() { if (!this.ok) return; const a = this.audio, t = a.ctx.currentTime; [67, 63, 60].forEach((m, i) => Klang.ton(a, a.sfxGain, t + i * 0.14, midiFreq(m), 0.45, { welle: 'square', lautst: 0.1, filter: 1500 })); }
+  buchstabe(ok) { if (!this.ok) return; const a = this.audio, t = a.ctx.currentTime; (ok ? [79, 84] : [64, 60]).forEach((m, i) => Klang.ton(a, a.sfxGain, t + i * 0.07, midiFreq(m), 0.22, { welle: ok ? 'triangle' : 'square', lautst: ok ? 0.16 : 0.07, filter: ok ? 0 : 1400 })); }
   absturz() { if (!this.ok) return; const a = this.audio, t = a.ctx.currentTime; Klang.rauschen(a, a.sfxGain, t, 0.6, 200, 0.5); Klang.ton(a, a.sfxGain, t, 80, 0.7, { welle: 'sawtooth', lautst: 0.2, filter: 400 }); }
 }
 </script>
@@ -1130,7 +995,7 @@ class Effekte {
    und Zeichen-Buttons; liefert der Spielsitzung „Drücke“ und weiß, welche
    Eingaben gerade gehalten werden (für Slider). Die eigentliche Wertung
    (Zeitfenster → 300/100/50) steht in InputJudge.urteil().
-   Quellen: 'maus0', 'tasteY', 'zeiger7' (Finger), 'knopf7' (Zeichen-Button), 'auto'.
+   Quellen: 'maus0', 'tasteY', 'bit0'/'bit1' (Tasten 0/1), 'zeiger7' (Finger), 'knopf7' (Zeichen-Button), 'auto'.
    ========================================================================= */
 function knopfLayout(alphabet) {
   const b = GEO.band, w = 132, h = 88, gap = 14, n = alphabet.length;
@@ -1194,7 +1059,9 @@ class InputJudge {
     this.gehalten.delete('knopf' + e.pointerId);
   }
   tasteRunter(taste) { const q = 'taste' + taste; if (this.gehalten.has(q)) return; this.gehalten.set(q, { art: 'cursor' }); this.app.druck(q, this.cursor, null, false); }
-  tasteHoch(taste) { this.gehalten.delete('taste' + taste); }
+  tasteHoch(taste) { this.gehalten.delete('taste' + taste); this.gehalten.delete('bit' + taste); }
+  // Tasten 0 und 1 wirken wie die Zeichen-Buttons
+  bitTaste(z) { const q = 'bit' + z; if (this.gehalten.has(q)) return; this.gehalten.set(q, { art: 'knopf', zeichen: z }); this.app.druck(q, null, z, false); }
   // Hält irgendeine Eingabe den Slider (Cursor/Finger nahe am Ball oder passender Zeichen-Button)?
   haeltNahe(p, radius, zeichen) {
     for (const g of this.gehalten.values()) {
@@ -1213,13 +1080,14 @@ class InputJudge {
 }
 
 /* =========================================================================
-   Spielsitzung: ein laufendes Level. Enthält die Spielobjekte, den Zustand
-   des Automaten, das Eingabeband, die Berechnung und das Scoring.
+   Spielsitzung: ein laufendes Level. Das Level besteht aus Segmenten: pro
+   Buchstabe ein eigener Automat, der genau 8 Bits liest. Nach dem 8. Bit
+   wird der Buchstabe geprüft, dann folgt per ε-Übergang der nächste Automat.
    Zeiten: t = Songzeit in ms (minus Audio-Offset). Animationen: performance.now().
    ========================================================================= */
 class Spielsitzung {
   constructor(bm, opt) {
-    this.bm = bm; this.automat = bm.automatObj;
+    this.bm = bm;
     this.mods = opt.mods; this.lern = !!opt.lern;
     this.auto = this.mods.has('auto') && !this.lern;
     this.levelId = opt.levelId;
@@ -1228,11 +1096,15 @@ class Spielsitzung {
     this.beat = 60000 / bm.bpm;
     this.objekte = bm.noten.map(n => this.baueObjekt(n));
     this.vorne = 0;                       // erstes noch nicht erledigtes Objekt
-    this.zustand = this.automat.start;    // aktueller (= letzter gültiger) Zustand
     this.scoring = new Scoring();
-    this.band = [];                       // {zeichen, art:'gelesen'|'verpasst'}
-    this.berechnung = [];                 // {typ:'lesen'|'fehler'|'miss', von, zeichen, nach}
-    this.zustandsFolge = [this.zustand];
+    // pro Buchstabe: gelesene Bits (null = verpasst/Fehler), Ergebnis, Zustandsfolge
+    this.bytes = bm.segmente.map(sg => ({ soll: sg.zeichen, bits: Array(8).fill(undefined), status: 'offen', buchstabe: null, folge: [sg.automatObj.start], endzustand: null }));
+    this.berechnung = [];                 // {seg, pos, typ:'lesen'|'fehler'|'miss', von, zeichen, nach}
+    this.seg = 0;
+    this.automat = bm.segmente[0].automatObj;
+    this.zustand = this.automat.start;    // aktueller (= letzter gültiger) Zustand
+    this.wechsel = null;                  // ε-Übergang-Animation {von, nach, start}
+    this.buchstabeInfo = null;            // Anzeige „01001000 = 72 → H“
     this.popups = [];
     this.kantenLicht = null; this.fehler = null; this.comboBruch = null; this.autoZeichen = null;
     this.phase = 'vorbereitung';
@@ -1243,18 +1115,21 @@ class Spielsitzung {
     this.bot = this.auto ? new AutoSpieler(this) : null;
     this.effekte = opt.effekte;
   }
+  get segment() { return this.bm.segmente[this.seg]; }
+  get zustandsFolge() { return this.bytes[this.seg].folge; }
   baueObjekt(n) {
-    if (n.typ === 'entscheidung') return { art: 'entscheidung', note: n, zeit: n.zeit, status: 'offen', gewaehlt: -1, tAus: null,
+    const basis = { note: n, zeit: n.zeit, seg: n.seg, pos: n.pos, status: 'offen', tAus: null };
+    if (n.typ === 'entscheidung') return { ...basis, art: 'entscheidung', gewaehlt: -1,
       optionen: n.optionen.map(o => ({ zeichen: o.zeichen, ...feldPx(o.x, o.y) })) };
     const p = feldPx(n.x, n.y);
     if (n.typ === 'slider') {
       const punkte = n.bahn.map(b => feldPx(b[0], b[1]));
       const laengen = [0];
       for (let i = 1; i < punkte.length; i++) laengen.push(laengen[i - 1] + Math.hypot(punkte[i].x - punkte[i - 1].x, punkte[i].y - punkte[i - 1].y));
-      return { art: 'slider', note: n, zeit: n.zeit, zeichen: n.zeichen, x: punkte[0].x, y: punkte[0].y, punkte, laengen, gesamt: laengen[laengen.length - 1] || 1,
-        w: n.wiederholungen, dauer: n.dauerMs, ende: n.zeit + n.wiederholungen * n.dauerMs, status: 'offen', ankuenfte: 0, gebrochen: false, tAus: null };
+      return { ...basis, art: 'slider', zeichen: n.zeichen, x: punkte[0].x, y: punkte[0].y, punkte, laengen, gesamt: laengen[laengen.length - 1] || 1,
+        w: n.wiederholungen, dauer: n.dauerMs, ende: n.zeit + n.wiederholungen * n.dauerMs, ankuenfte: 0, gebrochen: false };
     }
-    return { art: 'kreis', note: n, zeit: n.zeit, zeichen: n.zeichen, x: p.x, y: p.y, status: 'offen', tAus: null };
+    return { ...basis, art: 'kreis', zeichen: n.zeichen, x: p.x, y: p.y };
   }
   // Punkt auf der Sliderbahn bei Anteil f (0 … 1)
   bahnPunkt(s, f) {
@@ -1278,7 +1153,7 @@ class Spielsitzung {
   ankunftPos(s, k) { return k % 2 === 1 ? s.punkte[s.punkte.length - 1] : s.punkte[0]; }
   erledigt(o) { return o.status === 'treffer' || o.status === 'miss' || o.status === 'fertig'; }
 
-  /* ----- Eingabe: ein Druck zur Zeit t an Position pos (oder mit Zeichen-Button) ----- */
+  /* ----- Eingabe: ein Druck zur Zeit t an Position pos (oder mit Zeichen-Button / Taste 0/1) ----- */
   druck(t, pos, quelle, zeichen, toleranz = 1.15) {
     if (this.phase !== 'spiel') return false;
     const okay = this.fenster[2], radius = GEO.R * toleranz;
@@ -1299,47 +1174,71 @@ class Spielsitzung {
   treffer(ob, opt, t, quelle) {
     const wert = InputJudge.urteil(t - ob.zeit, this.fenster);
     ob.tAus = t; ob.urteil = wert;
-    if (ob.art === 'entscheidung') { ob.status = 'treffer'; ob.gewaehlt = opt; const o = ob.optionen[opt]; this.lesen(o.zeichen, wert, o); }
-    else if (ob.art === 'slider') { ob.status = 'aktiv'; ob.quelle = quelle; this.lesen(ob.zeichen, wert, ob); }
-    else { ob.status = 'treffer'; this.lesen(ob.zeichen, wert, ob); }
+    if (ob.art === 'entscheidung') { ob.status = 'treffer'; ob.gewaehlt = opt; const o = ob.optionen[opt]; this.lesen(o.zeichen, wert, o, ob.seg, ob.pos); }
+    else if (ob.art === 'slider') { ob.status = 'aktiv'; ob.quelle = quelle; this.lesen(ob.zeichen, wert, ob, ob.seg, ob.pos); }
+    else { ob.status = 'treffer'; this.lesen(ob.zeichen, wert, ob, ob.seg, ob.pos); }
   }
+  // Falls schon ein Bit des nächsten Buchstabens kommt, den aktuellen sofort abschließen
+  segmentSicherstellen(seg) { while (this.seg < seg && this.phase === 'spiel') this.segmentAbschliessen(); }
 
-  /* ----- Automaten-Logik (Abschnitt 6) ----- */
-  lesen(z, wert, pos) {
+  /* ----- Automaten-Logik ----- */
+  lesen(z, wert, pos, seg, bitPos) {
+    this.segmentSicherstellen(seg);
     const jetzt = performance.now(), von = this.zustand, nach = this.automat.schritt(von, z);
-    const alteCombo = this.scoring.combo;
+    const alteCombo = this.scoring.combo, byte = this.bytes[seg];
     if (nach !== null) {
-      // logisch korrekt: Automat wechselt, Zeichen kommt aufs Band
+      // logisch korrekt: Automat wechselt, Bit kommt ins Byte
       this.scoring.treffer(wert, true);
       this.zustand = nach;
-      this.band.push({ zeichen: z, art: 'gelesen' });
-      this.berechnung.push({ typ: 'lesen', von, zeichen: z, nach });
-      this.zustandsFolge.push(nach);
+      byte.bits[bitPos] = z; byte.folge.push(nach);
+      this.berechnung.push({ seg, pos: bitPos, typ: 'lesen', von, zeichen: z, nach });
       this.kantenLicht = { von, nach, zeichen: z, start: jetzt };
       this.popup(pos, String(wert), wert === 300 ? '#7df9ff' : wert === 100 ? '#9dff8a' : '#ffd27d');
       if (this.effekte) this.effekte.treffer();
     } else {
       // Logikfehler: Fehlerzustand, nach 500 ms zurück zum letzten gültigen Zustand (Kontrollpunkt)
       this.scoring.treffer(wert, false);
+      byte.bits[bitPos] = null;
       if (alteCombo > 1) this.comboBruch = { wert: alteCombo, start: jetzt };
       this.fehler = { von, zeichen: z, start: jetzt, bis: jetzt + 500, textBis: jetzt + 1800, text: `Kein Übergang aus ${von} mit ${z}` };
-      this.berechnung.push({ typ: 'fehler', von, zeichen: z });
+      this.berechnung.push({ seg, pos: bitPos, typ: 'fehler', von, zeichen: z });
       this.popup(pos, 'Logikfehler', '#ff4d5e');
       if (this.effekte) this.effekte.fehler();
     }
     if (this.auto) this.autoZeichen = { zeichen: z, start: jetzt };
     this.lebenPruefen();
   }
-  miss(z, pos) {
+  miss(z, pos, seg, bitPos) {
+    this.segmentSicherstellen(seg);
     const alteCombo = this.scoring.combo;
     this.scoring.miss();
     if (alteCombo > 1) this.comboBruch = { wert: alteCombo, start: performance.now() };
-    this.band.push({ zeichen: z ?? '?', art: 'verpasst' });
-    this.berechnung.push({ typ: 'miss', von: this.zustand, zeichen: z ?? '?' });
+    this.bytes[seg].bits[bitPos] = null;
+    this.berechnung.push({ seg, pos: bitPos, typ: 'miss', von: this.zustand, zeichen: z ?? '?' });
     this.popup(pos, '✕', '#ff4d5e', true);
     this.lebenPruefen();
   }
   popup(pos, text, farbe, gross = false) { this.popups.push({ x: pos.x, y: pos.y, text, farbe, gross, start: performance.now() }); }
+
+  /* ----- Buchstabe fertig: prüfen, dekodieren, ε-Übergang zum nächsten Automaten ----- */
+  segmentAbschliessen() {
+    const byte = this.bytes[this.seg], jetzt = performance.now();
+    const vollstaendig = byte.bits.every(b => b === '0' || b === '1');
+    byte.endzustand = this.zustand;
+    byte.buchstabe = vollstaendig ? bitsZeichen(byte.bits.join('')) : null;
+    const akz = vollstaendig && this.automat.istEnd(this.zustand);
+    byte.status = akz ? 'akzeptiert' : 'abgelehnt';
+    if (akz) { this.scoring.punkte += 200; this.scoring.leben = Math.min(1, this.scoring.leben + 0.05); }
+    this.buchstabeInfo = { seg: this.seg, start: jetzt };
+    if (this.effekte) this.effekte.buchstabe(akz);
+    if (this.seg + 1 < this.bm.segmente.length) {
+      this.wechsel = { von: this.seg, nach: this.seg + 1, start: jetzt };
+      this.seg++;
+      this.automat = this.segment.automatObj;
+      this.zustand = this.automat.start;
+      this.kantenLicht = null; this.fehler = null;
+    } else this.alleFertig = true;
+  }
 
   /* ----- pro Bild ----- */
   aktualisieren(t, eingabe) {
@@ -1354,19 +1253,22 @@ class Spielsitzung {
       if (ob.art === 'slider' && ob.status === 'aktiv') this.sliderPruefen(ob, t, eingabe);
       if (ob.status === 'offen' && t - ob.zeit > okay) {
         ob.status = 'miss'; ob.tAus = t;
-        if (ob.art === 'kreis') this.miss(ob.zeichen, ob);
+        if (ob.art === 'kreis') this.miss(ob.zeichen, ob, ob.seg, ob.pos);
         else if (ob.art === 'entscheidung') {
           const m = { x: ob.optionen.reduce((s, o) => s + o.x, 0) / ob.optionen.length, y: ob.optionen.reduce((s, o) => s + o.y, 0) / ob.optionen.length };
-          this.miss(null, m);
-        } else for (let k = 0; k <= ob.w; k++) this.miss(ob.zeichen, k === 0 ? ob : this.ankunftPos(ob, k));
+          this.miss(null, m, ob.seg, ob.pos);
+        } else for (let k = 0; k <= ob.w; k++) this.miss(ob.zeichen, k === 0 ? ob : this.ankunftPos(ob, k), ob.seg, ob.pos + k);
       }
       if (this.phase !== 'spiel') return;
     }
     while (this.vorne < this.objekte.length && this.erledigt(this.objekte[this.vorne])) this.vorne++;
+    // Buchstabe abschließen, sobald alle seine Noten erledigt sind
+    const naechstesSeg = this.vorne < this.objekte.length ? this.objekte[this.vorne].seg : this.bm.segmente.length;
+    if (!this.alleFertig && naechstesSeg > this.seg && t > this.segment.letzteZeit + okay) this.segmentAbschliessen();
     // Lebensleiste sinkt um 2 % pro Sekunde (zwischen erster und letzter Note)
     if (!this.lern && t > this.bm.ersteZeit && t < this.bm.letzteZeit) { this.scoring.abfluss(dt); this.lebenPruefen(); }
-    // Endprüfung nach der letzten Note
-    if (this.phase === 'spiel' && this.vorne >= this.objekte.length && t > this.bm.letzteZeit + okay + 150) this.endpruefung();
+    // Endprüfung nach dem letzten Buchstaben
+    if (this.phase === 'spiel' && this.alleFertig && t > this.bm.letzteZeit + okay + 900) this.endpruefung();
   }
   sliderPruefen(s, t, eingabe) {
     if (!s.gebrochen && t < s.ende) {
@@ -1377,7 +1279,7 @@ class Spielsitzung {
     while (s.ankuenfte < s.w && (s.gebrochen || t >= s.zeit + (s.ankuenfte + 1) * s.dauer)) {
       s.ankuenfte++;
       const pos = this.ankunftPos(s, s.ankuenfte);
-      if (s.gebrochen) this.miss(s.zeichen, pos); else this.lesen(s.zeichen, 300, pos);
+      if (s.gebrochen) this.miss(s.zeichen, pos, s.seg, s.pos + s.ankuenfte); else this.lesen(s.zeichen, 300, pos, s.seg, s.pos + s.ankuenfte);
       if (this.phase !== 'spiel') return;
     }
     if (s.ankuenfte >= s.w) { s.status = 'fertig'; s.tAus = t; }
@@ -1394,8 +1296,9 @@ class Spielsitzung {
       }
     }
   }
+  anzahlRichtig() { return this.bytes.filter(b => b.status === 'akzeptiert').length; }
   endpruefung() {
-    const akz = this.automat.istEnd(this.zustand);
+    const akz = this.anzahlRichtig() === this.bytes.length;
     this.phase = 'ende';
     this.ende = { akzeptiert: akz, abgebrochen: false, real: performance.now() };
     if (this.effekte) akz ? this.effekte.akzeptiert() : this.effekte.abgelehnt();
@@ -1405,10 +1308,12 @@ class Spielsitzung {
     const genauigkeit = sc.genauigkeit();
     const faktor = modFaktor([...this.mods].filter(m => m !== 'auto'));
     const punkte = Math.floor(sc.punkte * faktor * (e.akzeptiert ? 1.2 : 1));
-    const rang = this.lern ? null : berechneRang({ akzeptiert: e.akzeptiert, genauigkeit, logikfehler: sc.logikfehler, abgebrochen: e.abgebrochen });
-    return { punkte, genauigkeit, maxCombo: sc.maxCombo, logikfehler: sc.logikfehler, zaehler: { ...sc.zaehler }, akzeptiert: e.akzeptiert, abgebrochen: e.abgebrochen, rang };
+    const richtig = this.anzahlRichtig(), anteil = richtig / this.bytes.length;
+    const rang = this.lern ? null : berechneRang({ anteil, genauigkeit, logikfehler: sc.logikfehler, abgebrochen: e.abgebrochen });
+    const wort = this.bytes.map(b => b.status === 'akzeptiert' ? b.buchstabe : '?').join('');
+    return { punkte, genauigkeit, maxCombo: sc.maxCombo, logikfehler: sc.logikfehler, zaehler: { ...sc.zaehler }, akzeptiert: e.akzeptiert, abgebrochen: e.abgebrochen, rang, richtig, gesamt: this.bytes.length, wort };
   }
-  // Nächste offene Entscheidung (für Zeichen-Buttons und Lernmodus)
+  // Nächste offene Entscheidung (für Lernmodus)
   naechsteEntscheidung() {
     for (let i = this.vorne; i < this.objekte.length; i++) { const o = this.objekte[i]; if (o.art === 'entscheidung' && o.status === 'offen') return o; }
     return null;
@@ -1417,7 +1322,7 @@ class Spielsitzung {
 
 /* =========================================================================
    AutoSpieler (Modus „Auto“): spielt perfekt. Bei Entscheidungen wählt er
-   die Option aus dem optimalen Plan (Rückwärtssuche über alle Lese-Slots).
+   das Bit, das der Generator als richtiges Bit des Buchstabens hinterlegt hat.
    Der Cursor gleitet sichtbar von Note zu Note und folgt Slider-Kugeln.
    ========================================================================= */
 class AutoSpieler {
@@ -1425,8 +1330,7 @@ class AutoSpieler {
     this.s = s; this.i = 0;
     this.aktionen = s.objekte.map(ob => {
       if (ob.art === 'entscheidung') {
-        const z = s.bm.plan.wahl.get(ob.note) ?? ob.optionen[0].zeichen;
-        const o = ob.optionen.find(op => op.zeichen === z) || ob.optionen[0];
+        const o = ob.optionen.find(op => op.zeichen === ob.note.ziel) || ob.optionen[0];
         return { zeit: ob.zeit, pos: o, ob };
       }
       return { zeit: ob.zeit, pos: ob, ob };
@@ -1465,7 +1369,7 @@ function zahl(n) { return Math.floor(n).toLocaleString('de-DE'); }
 function prozent(p) { return p.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %'; }
 
 class Renderer {
-  constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.k = 1; this.kantenCache = new Map(); }
+  constructor(canvas) { this.c = canvas; this.g = canvas.getContext('2d'); this.k = 1; this.kantenCache = new WeakMap(); }
   groesse(cssW, cssH) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.c.width = Math.max(1, Math.round(cssW * dpr)); this.c.height = Math.max(1, Math.round(cssH * dpr));
@@ -1511,13 +1415,13 @@ class Renderer {
   /* ---------- Menü-Hintergrund: schwebende Noten im 120-BPM-Takt ---------- */
   menue(jetzt) {
     this.start(); this.hintergrund(jetzt);
-    const g = this.g, zeichen = ['a', 'b', 'c', '0', '1'];
+    const g = this.g, zeichen = ['0', '1'];
     const puls = 1 - ((jetzt / 500) % 1);
     for (let i = 0; i < 16; i++) {
       const r = zufall(i * 977 + 3);
       const x = (r() * GEO.W + jetzt * 0.012 * (r() + 0.3)) % (GEO.W + 200) - 100;
       const y = 80 + r() * 740 + Math.sin(jetzt / 2400 + i) * 24;
-      const z = zeichen[i % 5], s = 0.6 + r() * 0.6;
+      const z = zeichen[i % 2], s = 0.6 + r() * 0.6;
       g.globalAlpha = 0.16;
       this.note(x, y, z, s);
       g.globalAlpha = 0.12 * puls;
@@ -1541,9 +1445,10 @@ class Renderer {
     const g = this.g, a = GEO.aufgabe, bm = s.bm, st = STUFEN[bm.stufe];
     g.fillStyle = '#0f1230'; g.fillRect(a.x, a.y, a.w, a.h);
     g.fillStyle = st.farbe; g.fillRect(0, 0, 6, a.h);
-    this.text(`${bm.titel}  ·  ${st.name} ${'★'.repeat(bm.sterne)}  ·  ${Math.round(bm.bpm)} BPM`, 22, 25, 15, '#8d93b8');
-    this.text(bm.sprache, 22, 57, 26, '#ffffff', { gew: 800, max: 700 });
-    this.text(bm.formal, a.w - 24, 47, 24, '#7df9ff', { gew: 600, ausr: 'right', max: 820 });
+    const au = s.automat, n = bm.segmente.length;
+    this.text(`${bm.titel}  ·  ${st.name} ${'★'.repeat(bm.sterne)}  ·  ${Math.round(bm.bpm)} BPM  ·  Buchstabe ${Math.min(s.seg + 1, n)} von ${n}`, 22, 25, 15, '#8d93b8', { max: 760 });
+    this.text(au.sprache, 22, 57, 26, '#ffffff', { gew: 800, max: 740 });
+    this.text(au.formal, a.w - 24, 47, 22, '#7df9ff', { gew: 600, ausr: 'right', max: 780 });
   }
   statusleiste(s, t) {
     const g = this.g, a = GEO.status, sc = s.scoring, y = a.y + 27;
@@ -1648,6 +1553,17 @@ class Renderer {
       g.shadowBlur = 0; g.strokeStyle = '#2de2e6'; g.lineWidth = 3; g.stroke();
     }
 
+    // Fertiger Buchstabe groß oben im Spielfeld
+    const bi = s.buchstabeInfo;
+    if (bi && jetzt - bi.start < 1300) {
+      const d = (jetzt - bi.start) / 1300, by = s.bytes[bi.seg], ok = by.status === 'akzeptiert';
+      g.globalAlpha = 1 - d * d;
+      g.shadowColor = ok ? '#3ddc84' : '#ff3d6e'; g.shadowBlur = 26;
+      this.text(by.buchstabe !== null ? anzeigeZeichen(by.buchstabe) : '?', f.x + f.w / 2, f.y + 120 - d * 20, 104, ok ? '#3ddc84' : '#ff3d6e', { gew: 900, ausr: 'center' });
+      g.shadowBlur = 0;
+      this.text(ok ? 'Buchstabe akzeptiert' : 'Buchstabe abgelehnt', f.x + f.w / 2, f.y + 160 - d * 20, 22, '#e8ecff', { gew: 700, ausr: 'center' });
+      g.globalAlpha = 1;
+    }
     if (s.phase === 'vorbereitung') this.vorbereitung(s, app, jetzt);
     if (app.lernPause) this.lernHinweis(s, app.lernPause);
     if (s.ende) this.banner(s, jetzt);
@@ -1753,15 +1669,22 @@ class Renderer {
     g.fillStyle = 'rgba(7,8,20,0.6)'; g.fillRect(f.x, f.y, f.w, f.h);
     this.text('Vorbereitung', f.x + f.w / 2, f.y + 70, 22, '#8d93b8', { gew: 700, ausr: 'center' });
     this.text(String(rest), f.x + f.w / 2, f.y + 170, 96, '#ffffff', { gew: 900, ausr: 'center' });
+    const n = s.bm.segmente.length;
+    this.text(`Lösungswort: ${n} Buchstaben`, f.x + f.w / 2, f.y + 250, 26, '#ffffff', { gew: 800, ausr: 'center' });
+    this.text('Je 8 Bits ergeben ein ASCII-Zeichen, z. B. 01001000 = 72 → H.', f.x + f.w / 2, f.y + 292, 20, '#c9cff5', { ausr: 'center', max: f.w - 60 });
     if (!s.bm.nurRhythmus) {
-      this.text('Übergangstabelle', f.x + f.w / 2, f.y + 240, 18, '#8d93b8', { gew: 700, ausr: 'center' });
-      this.tabelle(s.automat, f.x + f.w / 2, f.y + 258, 360, null, 30);
-    } else this.text('Triff die Kreise im Takt, halte den Slider gedrückt und folge der Kugel.', f.x + f.w / 2, f.y + 270, 22, '#e8ecff', { ausr: 'center' });
+      this.text('Jeder Buchstabe hat einen eigenen Automaten. Er muss nach 8 Bits in einem Endzustand stehen.', f.x + f.w / 2, f.y + 324, 20, '#c9cff5', { ausr: 'center', max: f.w - 60 });
+      this.text('Bei zwei Kreisen (0 und 1) entscheidest du, welches Bit der Automat liest.', f.x + f.w / 2, f.y + 356, 20, '#c9cff5', { ausr: 'center', max: f.w - 60 });
+      this.text('Erster Automat: ' + s.automat.sprache, f.x + f.w / 2, f.y + 410, 22, '#7df9ff', { gew: 700, ausr: 'center', max: f.w - 60 });
+      this.tabelle(s.automat, f.x + f.w / 2, f.y + 430, 330, null, 26);
+    } else this.text('Triff die Kreise im Takt, halte den Slider gedrückt und folge der Kugel.', f.x + f.w / 2, f.y + 324, 20, '#c9cff5', { ausr: 'center', max: f.w - 60 });
   }
   lernHinweis(s, lp) {
     const g = this.g, f = GEO.feld, w = 720, x = f.x + (f.w - w) / 2, y = f.y + 16;
     this.rund(x, y, w, 92, 14); g.fillStyle = 'rgba(13,16,40,0.93)'; g.fill(); g.strokeStyle = '#ffd27d'; g.lineWidth = 2; g.stroke();
-    this.text(`Du bist in ${s.zustand}. Welches Zeichen führt zum Ziel?`, x + w / 2, y + 38, 24, '#ffd27d', { gew: 800, ausr: 'center', max: w - 30 });
+    const ob = lp.objekt, seg = s.bm.segmente[ob.seg];
+    const rest = seg.bits.slice(ob.pos + 1).split('').map((b, i) => seg.entscheidungen.includes(ob.pos + 1 + i) ? '?' : b).join(' ');
+    this.text(`Du bist in ${s.zustand}. Welches Bit führt zum Endzustand?` + (rest ? `  Danach folgen: ${rest}` : ''), x + w / 2, y + 38, 22, '#ffd27d', { gew: 800, ausr: 'center', max: w - 30 });
     const teile = lp.optionen.map(z => { const n = s.automat.schritt(s.zustand, z); return `${z} → ${n === null ? 'Fehler' : n + (s.automat.istEnd(n) ? ' (Endzustand)' : '')}`; });
     this.text(teile.join('    ·    '), x + w / 2, y + 74, 19, '#e8ecff', { ausr: 'center', max: w - 30 });
   }
@@ -1769,7 +1692,8 @@ class Renderer {
     const g = this.g, f = GEO.feld, d = klemme((jetzt - s.ende.real) / 350, 0, 1), e = s.ende;
     const text = e.abgebrochen ? 'AUTOMAT ABGESTÜRZT' : e.akzeptiert ? 'WORT AKZEPTIERT' : 'WORT ABGELEHNT';
     const farbe = e.abgebrochen ? '#ff3d6e' : e.akzeptiert ? '#3ddc84' : '#ff3d6e';
-    const unter = e.abgebrochen ? 'Die Lebensleiste ist leer.' : e.akzeptiert ? `${s.zustand} ist ein Endzustand · Bonus +20 %` : `${s.zustand} ist kein Endzustand`;
+    const r = s.anzahlRichtig(), n = s.bytes.length;
+    const unter = e.abgebrochen ? 'Die Lebensleiste ist leer.' : e.akzeptiert ? `Alle ${n} Buchstaben richtig · Bonus +20 %` : `${r} von ${n} Buchstaben richtig`;
     g.fillStyle = `rgba(7,8,20,${0.55 * d})`; g.fillRect(f.x, f.y, f.w, f.h);
     g.save(); g.translate(f.x + f.w / 2, f.y + f.h / 2); const sk = 0.7 + 0.3 * (1 - Math.pow(1 - d, 3)); g.scale(sk, sk);
     g.globalAlpha = d; g.shadowColor = farbe; g.shadowBlur = 30;
@@ -1779,33 +1703,53 @@ class Renderer {
     g.restore();
   }
 
-  /* ---------- Automatenpanel ---------- */
+  /* ---------- Automatenpanel: Diagramm, ε-Übergang, Byte-Decoder, Fehler ---------- */
   panel(s, t, jetzt) {
-    const g = this.g, p = GEO.panel, a = s.automat;
+    const g = this.g, p = GEO.panel, a = s.automat, n = s.bm.segmente.length;
     this.rund(p.x, p.y, p.w, p.h, 14); g.fillStyle = '#0f1230'; g.fill(); g.strokeStyle = '#23285a'; g.lineWidth = 2; g.stroke();
+    const decoderH = 104;
     if (s.bm.nurRhythmus) {
-      this.text('Kein Automat – nur Rhythmus', p.x + p.w / 2, p.y + p.h / 2, 26, '#8d93b8', { gew: 700, ausr: 'center' });
+      this.text('Kein Automat – nur Rhythmus', p.x + p.w / 2, p.y + 200, 26, '#8d93b8', { gew: 700, ausr: 'center' });
+      this.text('Sammle 8 Bits pro Buchstaben.', p.x + p.w / 2, p.y + 240, 20, '#c9cff5', { ausr: 'center' });
+      this.decoder(s, p.x + 20, p.y + 300, p.w - 40, jetzt);
       return;
     }
-    this.text(`Automat (${a.typ})`, p.x + 20, p.y + 30, 15, '#8d93b8', { gew: 700 });
+    this.text(`Automat ${Math.min(s.seg + 1, n)} von ${n} (${a.typ})`, p.x + 20, p.y + 30, 15, '#8d93b8', { gew: 700 });
     this.text(`Σ = {${a.alphabet.join(', ')}}`, p.x + p.w - 20, p.y + 30, 15, '#8d93b8', { gew: 700, ausr: 'right' });
-    const zeilenH = 26;
-    const extra = s.lern ? (a.ids.length + 1) * zeilenH + 26 : s.auto ? 70 : 0;
-    const fehlerZone = 84;
-    const rect = { x: p.x + 60, y: p.y + 62, w: p.w - 120, h: p.h - 62 - fehlerZone - extra - 22 };
+    const zeilenH = 24;
+    const extra = s.lern ? (a.ids.length + 1) * zeilenH + 14 : s.auto ? 64 : 0;
+    const fehlerZone = 72;
+    const rect = { x: p.x + 60, y: p.y + 56, w: p.w - 120, h: p.h - 56 - decoderH - fehlerZone - extra - 16 };
     // Hidden: Diagramm ab Songmitte ausblenden
     let alpha = 1;
     if (s.mods.has('hd') && t > s.mitte) alpha = klemme(1 - (t - s.mitte) / 800, 0, 1);
     const beatPhase = s.phase === 'vorbereitung' ? (jetzt / s.beat) % 1 : (((t - s.bm.offsetMs) / s.beat) % 1 + 1) % 1;
     const fehlerAktiv = s.fehler && jetzt < s.fehler.bis;
-    g.globalAlpha = alpha;
-    this.diagramm(a, rect, { aktuell: s.zustand, puls: 1 + 0.08 * Math.pow(1 - beatPhase, 4), licht: s.kantenLicht, jetzt });
-    g.globalAlpha = 1;
-    if (alpha < 1) this.text('Hidden: Automat ausgeblendet', rect.x + rect.w / 2, rect.y + rect.h / 2, 20, rgba('#8d93b8', 1 - alpha), { gew: 700, ausr: 'center' });
+    // ε-Übergang: alter Automat schrumpft und verblasst, neuer wächst herein
+    const w = s.wechsel, WD = 750;
+    const mitteX = rect.x + rect.w / 2, mitteY = rect.y + rect.h / 2;
+    if (w && jetzt - w.start < WD) {
+      const d = (jetzt - w.start) / WD, alt = d < 0.45;
+      const auto = alt ? s.bm.segmente[w.von].automatObj : a, u = alt ? d / 0.45 : (d - 0.45) / 0.55;
+      const sk = alt ? 1 - 0.25 * u : 0.75 + 0.25 * (1 - Math.pow(1 - u, 3));
+      g.save(); g.globalAlpha = alpha * (alt ? 1 - u : u);
+      g.translate(mitteX, mitteY); g.scale(sk, sk); g.translate(-mitteX, -mitteY);
+      this.diagramm(auto, rect, { aktuell: alt ? s.bytes[w.von].endzustand : s.zustand, puls: 1, licht: null, jetzt });
+      g.restore();
+      g.globalAlpha = Math.sin(Math.PI * d);
+      g.shadowColor = '#b26bff'; g.shadowBlur = 20;
+      this.text(`ε-Übergang → Automat ${w.nach + 1}`, mitteX, rect.y + 10, 26, '#e3c8ff', { gew: 900, ausr: 'center' });
+      g.shadowBlur = 0; g.globalAlpha = 1;
+    } else {
+      g.globalAlpha = alpha;
+      this.diagramm(a, rect, { aktuell: s.zustand, puls: 1 + 0.08 * Math.pow(1 - beatPhase, 4), licht: s.kantenLicht, jetzt });
+      g.globalAlpha = 1;
+    }
+    if (alpha < 1) this.text('Hidden: Automat ausgeblendet', mitteX, mitteY, 20, rgba('#8d93b8', 1 - alpha), { gew: 700, ausr: 'center' });
     // Fehlerzone: Fehlerzustand (nur wenn erreicht) und Erklärung
-    const fz = rect.y + rect.h + 14;
+    const fz = rect.y + rect.h + 8;
     if (fehlerAktiv) {
-      const pos = this._pos.get(s.fehler.von), tx = p.x + 66, ty = fz + 34;
+      const pos = this._pos.get(s.fehler.von), tx = p.x + 66, ty = fz + 32;
       const blink = Math.floor((jetzt - s.fehler.start) / 90) % 2 === 0;
       if (pos && alpha > 0.2) {
         g.strokeStyle = '#ff3d3d'; g.lineWidth = 2.5; g.setLineDash([7, 6]);
@@ -1814,24 +1758,54 @@ class Renderer {
       }
       g.globalAlpha = blink ? 1 : 0.35;
       g.shadowColor = '#ff3d3d'; g.shadowBlur = 24;
-      g.fillStyle = 'rgba(255,61,61,0.35)'; g.beginPath(); g.arc(tx, ty, 30, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,61,61,0.35)'; g.beginPath(); g.arc(tx, ty, 28, 0, Math.PI * 2); g.fill();
       g.shadowBlur = 0; g.strokeStyle = '#ff3d3d'; g.lineWidth = 3; g.stroke();
       this.text('Fehler', tx, ty + 5, 14, '#ffffff', { gew: 800, ausr: 'center' });
       g.globalAlpha = 1;
     }
     if (s.fehler && jetzt < s.fehler.textBis) {
       g.globalAlpha = klemme((s.fehler.textBis - jetzt) / 400, 0, 1);
-      this.text(s.fehler.text, p.x + 112, fz + 40, 21, '#ff6b6b', { gew: 800, max: p.w - 130 });
+      this.text(s.fehler.text, p.x + 112, fz + 38, 21, '#ff6b6b', { gew: 800, max: p.w - 130 });
       g.globalAlpha = 1;
     }
+    // Byte-Decoder
+    this.decoder(s, p.x + 20, fz + fehlerZone, p.w - 40, jetzt);
     // Lernmodus: Übergangstabelle dauerhaft sichtbar
     if (s.lern) this.tabelle(a, p.x + p.w / 2, p.y + p.h - extra, p.w - 80, s.zustand, zeilenH);
     // Auto-Modus: Zustandsfolge läuft mit
     if (s.auto) {
       const f = s.zustandsFolge.slice(-9);
-      this.text('Zustandsfolge', p.x + 20, p.y + p.h - 52, 14, '#8d93b8', { gew: 700 });
-      this.text((s.zustandsFolge.length > 9 ? '… → ' : '') + f.join(' → '), p.x + 20, p.y + p.h - 22, 19, '#7df9ff', { gew: 700, max: p.w - 40 });
+      this.text('Zustandsfolge', p.x + 20, p.y + p.h - 48, 14, '#8d93b8', { gew: 700 });
+      this.text((s.zustandsFolge.length > 9 ? '… → ' : '') + f.join(' → '), p.x + 20, p.y + p.h - 20, 19, '#7df9ff', { gew: 700, max: p.w - 40 });
     }
+  }
+  // 8 Bit-Kästchen des aktuellen (oder gerade fertigen) Buchstabens mit Dekodierung
+  decoder(s, x, y, w, jetzt) {
+    const g = this.g, bi = s.buchstabeInfo, zeigeFertig = bi && jetzt - bi.start < 1300;
+    const si = zeigeFertig ? bi.seg : Math.min(s.seg, s.bytes.length - 1), byte = s.bytes[si], seg = s.bm.segmente[si];
+    this.text(`Buchstabe ${si + 1}: Bits`, x, y + 14, 14, '#8d93b8', { gew: 700 });
+    const bw = 38, gap = 6, bx = x, by = y + 24;
+    for (let i = 0; i < 8; i++) {
+      const b = byte.bits[i], xx = bx + i * (bw + gap);
+      let txt, farbe, rand;
+      if (b === '0' || b === '1') { txt = b; farbe = '#ffffff'; rand = zeichenFarbe(b); }
+      else if (b === null) { txt = '✕'; farbe = '#ff6b6b'; rand = '#ff3d6e'; }
+      else if (seg.entscheidungen.includes(i)) { txt = '?'; farbe = '#ffd27d'; rand = '#6a5a2a'; }
+      else { txt = seg.bits[i]; farbe = '#4f557f'; rand = '#2c3163'; }
+      this.rund(xx, by, bw, 44, 7);
+      g.fillStyle = b === '0' || b === '1' ? rgba(rand, 0.22) : '#14173a'; g.fill();
+      g.strokeStyle = rand; g.lineWidth = 2; g.stroke();
+      this.text(txt, xx + bw / 2, by + 23, 24, farbe, { gew: 800, ausr: 'center', basis: 'middle' });
+      if (i === 3) { g.fillStyle = '#23285a'; g.fillRect(xx + bw + 1, by + 8, 4, 28); }
+    }
+    const rx = bx + 8 * (bw + gap) + 4, fertig = byte.status !== 'offen';
+    const voll = byte.bits.every(b => b === '0' || b === '1');
+    const wert = voll ? parseInt(byte.bits.join(''), 2) : null;
+    const ok = byte.status === 'akzeptiert';
+    this.text(voll ? '= ' + wert : '= …', rx, by + 18, 17, '#c9cff5', { gew: 700 });
+    this.text('→ ' + (voll ? anzeigeZeichen(byte.buchstabe ?? bitsZeichen(byte.bits.join(''))) : '?'), rx, by + 42, 22,
+      fertig ? (ok ? '#3ddc84' : '#ff6b6b') : '#ffffff', { gew: 900 });
+    if (fertig) this.text(ok ? '✓ akzeptiert' : '✗ abgelehnt', x + w, y + 14, 14, ok ? '#3ddc84' : '#ff6b6b', { gew: 800, ausr: 'right' });
   }
   // Übergangstabelle (Zeilen = Zustände, Spalten = Zeichen); mx = Mitte, y = oben
   tabelle(a, mx, y, maxW, aktuell, zh) {
@@ -1850,8 +1824,9 @@ class Renderer {
   }
   // Geometrie aller Kanten (wird pro Automat und Rechteck zwischengespeichert)
   kanten(a, rect, SR) {
-    const key = a.ids.join(',') + a.uebergaenge.length + '|' + rect.x + ',' + rect.y + ',' + rect.w + ',' + rect.h;
-    if (this.kantenCache.has(key)) return this.kantenCache.get(key);
+    if (!this.kantenCache.has(a)) this.kantenCache.set(a, new Map());
+    const cache = this.kantenCache.get(a), key = rect.x + ',' + rect.y + ',' + rect.w + ',' + rect.h + ',' + SR;
+    if (cache.has(key)) return cache.get(key);
     const pos = new Map(a.zustaende.map(z => [z.id, { x: rect.x + z.x * rect.w, y: rect.y + z.y * rect.h }]));
     const cx = [...pos.values()].reduce((s, p) => s + p.x, 0) / pos.size, cy = [...pos.values()].reduce((s, p) => s + p.y, 0) / pos.size;
     const gruppen = new Map();
@@ -1893,7 +1868,7 @@ class Renderer {
     const kandidaten = [Math.PI, -Math.PI * 0.75, Math.PI * 0.75, -Math.PI / 2, Math.PI / 2, 0];
     const startW = kandidaten.find(w => belegt.every(b => winkelAbst(w, b) > 1.0)) ?? Math.PI;
     const erg = { pos, kanten, startW };
-    this.kantenCache.set(key, erg);
+    cache.set(key, erg);
     return erg;
   }
   diagramm(a, rect, o) {
@@ -1950,29 +1925,30 @@ class Renderer {
     }
   }
 
-  /* ---------- Eingabeband und Zeichen-Buttons ---------- */
+  /* ---------- Lösungswort und Bit-Buttons ---------- */
   band(s, app, t) {
     const g = this.g, b = GEO.band;
     g.fillStyle = '#0b0d26'; g.fillRect(b.x, b.y, b.w, b.h);
     g.fillStyle = '#23285a'; g.fillRect(b.x, b.y, b.w, 2);
-    this.text('Eingabeband', 20, b.y + 22, 14, '#8d93b8', { gew: 700 });
-    const knoepfe = app.knoepfeSichtbar() ? knopfLayout(s.automat.alphabet) : [];
+    this.text('Lösungswort', 20, b.y + 22, 14, '#8d93b8', { gew: 700 });
+    const knoepfe = app.knoepfeSichtbar() ? knopfLayout(['0', '1']) : [];
     const rechts = knoepfe.length ? knoepfe[0].x - 24 : b.w - 20;
-    const bw = 40, bh = 50, schritt = 46, y = b.y + 32;
-    const anzahl = Math.max(2, Math.floor((rechts - 20) / schritt));
-    const start = Math.max(0, s.band.length - (anzahl - 1));
-    let x = 20;
-    for (let i = start; i < s.band.length; i++) {
-      const e = s.band[i], verpasst = e.art === 'verpasst', farbe = verpasst ? '#5b5f80' : zeichenFarbe(e.zeichen);
-      this.rund(x, y, bw, bh, 7); g.fillStyle = verpasst ? '#22253f' : rgba(farbe, 0.18); g.fill();
-      g.strokeStyle = farbe; g.lineWidth = 2; g.stroke();
-      this.text(e.zeichen, x + bw / 2, y + bh / 2 + 1, 26, verpasst ? '#6d7193' : '#ffffff', { gew: 800, ausr: 'center', basis: 'middle' });
-      if (verpasst) { g.strokeStyle = '#8b8fb0'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x + 5, y + bh - 5); g.lineTo(x + bw - 5, y + 5); g.stroke(); }
-      x += schritt;
-    }
-    // nächstes freies Feld mit Dreieck
-    g.setLineDash([5, 5]); this.rund(x, y, bw, bh, 7); g.strokeStyle = '#4a5190'; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
-    g.fillStyle = '#2de2e6'; g.beginPath(); g.moveTo(x + bw / 2, y + bh + 4); g.lineTo(x + bw / 2 - 9, y + bh + 16); g.lineTo(x + bw / 2 + 9, y + bh + 16); g.closePath(); g.fill();
+    const n = s.bytes.length, schritt = Math.min(62, (rechts - 20) / n), bw = schritt - 6, bh = 54, y = b.y + 32;
+    s.bytes.forEach((by, i) => {
+      const x = 20 + i * schritt, aktiv = i === s.seg && by.status === 'offen' && s.phase !== 'vorbereitung';
+      let txt = '', farbe = '#ffffff', rand = '#2c3163', fuell = '#14173a';
+      if (by.status === 'akzeptiert') { txt = anzeigeZeichen(by.buchstabe); rand = '#3ddc84'; fuell = rgba('#3ddc84', 0.18); }
+      else if (by.status === 'abgelehnt') { txt = by.buchstabe !== null ? anzeigeZeichen(by.buchstabe) : '?'; farbe = '#ff6b6b'; rand = '#ff3d6e'; fuell = rgba('#ff3d6e', 0.12); }
+      else if (aktiv) { rand = '#2de2e6'; fuell = rgba('#2de2e6', 0.1); }
+      this.rund(x, y, bw, bh, 7); g.fillStyle = fuell; g.fill();
+      g.strokeStyle = rand; g.lineWidth = aktiv ? 3 : 2; g.stroke();
+      if (txt) this.text(txt, x + bw / 2, y + bh / 2 + 1, Math.min(30, bw * 0.62), farbe, { gew: 900, ausr: 'center', basis: 'middle' });
+      else if (aktiv) {
+        const gelesen = by.bits.filter(v => v !== undefined).length;
+        this.text(gelesen + '/8', x + bw / 2, y + bh / 2 + 1, Math.min(16, bw * 0.4), '#7df9ff', { gew: 800, ausr: 'center', basis: 'middle' });
+      } else { g.fillStyle = '#3a4075'; g.fillRect(x + bw * 0.25, y + bh - 14, bw * 0.5, 3); }
+      if (s.bm.segmente[i].zeichen === ' ' && !txt) this.text('␣', x + bw / 2, y + bh / 2, 14, '#3a4075', { ausr: 'center', basis: 'middle' });
+    });
     // Zeichen-Buttons (Tablet): leuchten, wenn eine Entscheidung naht
     if (knoepfe.length) {
       const e = s.naechsteEntscheidung(), naht = e && e.zeit - t < s.vorlauf ? new Set(e.optionen.map(o => o.zeichen)) : null;
@@ -2025,8 +2001,8 @@ class App {
     const e = Speicher.lesen('ra_einstellungen', {});
     this.einst = { ...STANDARD_EINSTELLUNGEN, ...(e && typeof e === 'object' ? e : {}) };
     if (!Array.isArray(this.einst.tasten) || this.einst.tasten.length !== 2) this.einst.tasten = ['y', 'x'];
-    this.bestwerte = Speicher.lesen('ra_bestwerte', {}) || {};
-    this.eigene = Speicher.lesen('ra_eigene_beatmaps', []);
+    this.bestwerte = Speicher.lesen('ra2_bestwerte', {}) || {};
+    this.eigene = Speicher.lesen('ra2_eigene_beatmaps', []);
     if (!Array.isArray(this.eigene)) this.eigene = [];
     this.audioPuffer = new Map();
     this.mods = new Set(); this.lern = false;
@@ -2131,7 +2107,7 @@ class App {
           <b>${esc(l.titel || 'Ohne Titel')}</b>
           <span class="sterne" style="color:${st.farbe}" title="${st.name}">${'★'.repeat(sterne)}${'☆'.repeat(5 - sterne)}</span>
           <span>${esc(Math.round(+l.bpm || 120))} BPM</span>
-          <span class="sprache">${esc(l.sprache || '')}</span>
+          <span class="sprache">${esc(l.thema || (l.wort ? 'Lösungswort mit ' + String(l.wort).length + ' Buchstaben' : ''))}</span>
           <span class="rang" style="color:${best ? RANG_FARBEN[best.rang] : '#4a5190'}" title="${best ? 'Bester Rang · ' + zahl(best.punkte) + ' Punkte' : 'noch nicht gespielt'}">${best ? esc(best.rang) : '–'}</span>
           ${gr.eigen ? `<button class="weg" data-weg="${esc(l.id)}" title="Beatmap entfernen" style="grid-column:6">✕</button>` : ''}
         </div>`;
@@ -2146,7 +2122,7 @@ class App {
     });
     liste.querySelectorAll('[data-weg]').forEach(b => b.onclick = () => {
       this.eigene = this.eigene.filter(l => l.id !== b.dataset.weg);
-      Speicher.schreiben('ra_eigene_beatmaps', this.eigene);
+      Speicher.schreiben('ra2_eigene_beatmaps', this.eigene);
       this.levelListeBauen();
     });
   }
@@ -2166,7 +2142,7 @@ class App {
       catch (e) { meld.textContent = 'Die Audiodatei konnte nicht gelesen werden – es wird die eingebaute Musik verwendet.'; }
     }
     this.eigene.push(json);
-    const ok = Speicher.schreiben('ra_eigene_beatmaps', this.eigene);
+    const ok = Speicher.schreiben('ra2_eigene_beatmaps', this.eigene);
     meld.textContent = `Beatmap „${json.titel || 'Ohne Titel'}“ geladen.` + (audioDatei ? ' Die Audiodatei gilt nur bis zum Neuladen der Seite.' : '') + (ok ? '' : ' (Speichern im Browser nicht möglich.)');
     this.levelListeBauen();
   }
@@ -2191,7 +2167,7 @@ class App {
     this.aktuellesLevel = def; this.puffer = puffer; this.ergebnisGezeigt = false; this.lernPause = null;
     this.sitzung = new Spielsitzung(bm, { mods: new Set(this.lern ? [] : this.mods), lern: this.lern, levelId: def.id, vorlauf: this.einst.vorlauf, effekte: this.effekte });
     this.vorbereitungBis = performance.now() + 10000;
-    $('vb-text').textContent = 'Schau dir den Automaten in Ruhe an.';
+    $('vb-text').textContent = 'Gleich geht es los.';
     $('vb-tipp').textContent = tipp || (this.sitzung.auto ? 'Auto-Modus: Der Computer spielt die Karte vor.' : '');
     $('pause-tabelle').innerHTML = ''; $('k-tabelle').textContent = 'Übergangstabelle anzeigen';
     this.eingabe.gehalten.clear();
@@ -2239,7 +2215,7 @@ class App {
   knoepfeSichtbar() { const m = this.einst.knoepfe; return m === 'an' || (m === 'auto' && this.eingabe.touchGenutzt); }
   knopfAn(p) {
     if (!this.sitzung || !this.knoepfeSichtbar()) return null;
-    return knopfLayout(this.sitzung.automat.alphabet).find(k => p.x >= k.x && p.x <= k.x + k.w && p.y >= k.y && p.y <= k.y + k.h) || null;
+    return knopfLayout(['0', '1']).find(k => p.x >= k.x && p.x <= k.x + k.w && p.y >= k.y && p.y <= k.y + k.h) || null;
   }
   cursorPos() { const s = this.sitzung; return s && s.bot ? s.bot.cursor : this.eingabe.cursor; }
   tasteRunter(ev) {
@@ -2263,7 +2239,9 @@ class App {
     if (s.phase === 'spiel' && (ev.key === ' ' || ev.key.startsWith('Arrow'))) ev.preventDefault();
     if (ev.repeat || ev.key.length !== 1) return;
     const k = ev.key.toLowerCase();
-    if (this.einst.tasten.includes(k) && s.phase === 'spiel') { ev.preventDefault(); this.eingabe.tasteRunter(k); }
+    if (s.phase !== 'spiel') return;
+    if (this.einst.tasten.includes(k)) { ev.preventDefault(); this.eingabe.tasteRunter(k); }
+    else if (k === '0' || k === '1') { ev.preventDefault(); this.eingabe.bitTaste(k); }
   }
   // Lernmodus: 1,5 Sekunden Pause vor jeder Entscheidung
   lernPruefen(s, t) {
@@ -2271,7 +2249,7 @@ class App {
     const e = s.naechsteEntscheidung();
     if (e && !s.lernGezeigt.has(e) && e.zeit - t <= 700) {
       s.lernGezeigt.add(e);
-      this.lernPause = { bis: performance.now() + 1500, optionen: e.optionen.map(o => o.zeichen) };
+      this.lernPause = { bis: performance.now() + 1800, optionen: e.optionen.map(o => o.zeichen), objekt: e };
       this.audio.pause();
     }
   }
@@ -2282,7 +2260,7 @@ class App {
     if (!s) { this.renderer.menue(jetzt); return; }
     if (s.phase === 'vorbereitung') {
       const rest = Math.max(0, Math.ceil((this.vorbereitungBis - jetzt) / 1000));
-      const txt = `Schau dir den Automaten in Ruhe an. Start in ${rest} s.`;
+      const txt = `Lösungswort mit ${s.bytes.length} Buchstaben. Start in ${rest} s.`;
       if ($('vb-text').textContent !== txt) $('vb-text').textContent = txt;
       if (jetzt >= this.vorbereitungBis) this.spielBeginnen();
     } else {
@@ -2310,36 +2288,44 @@ class App {
       const alt = this.bestwerte[s.levelId];
       if (!alt || RANG_REIHE.indexOf(e.rang) > RANG_REIHE.indexOf(alt.rang) || (alt.rang === e.rang && e.punkte > alt.punkte)) {
         this.bestwerte[s.levelId] = { rang: e.rang, punkte: e.punkte, genauigkeit: e.genauigkeit };
-        Speicher.schreiben('ra_bestwerte', this.bestwerte);
+        Speicher.schreiben('ra2_bestwerte', this.bestwerte);
       }
     }
     const rangEl = $('r-rang');
     rangEl.textContent = e.rang || '–'; rangEl.style.color = e.rang ? RANG_FARBEN[e.rang] : '#8d93b8';
     $('r-titel').textContent = s.bm.titel + (s.auto ? ' · Auto-Modus (wird nicht gespeichert)' : '') + (s.lern ? ' · Lernmodus' : '');
     const urteil = $('r-urteil');
-    urteil.textContent = e.abgebrochen ? 'AUTOMAT ABGESTÜRZT' : e.akzeptiert ? 'WORT AKZEPTIERT' : 'WORT ABGELEHNT';
+    urteil.textContent = e.abgebrochen ? 'AUTOMAT ABGESTÜRZT' : e.akzeptiert ? 'WORT AKZEPTIERT' : `WORT ABGELEHNT (${e.richtig}/${e.gesamt} Buchstaben)`;
     urteil.style.color = e.akzeptiert ? '#3ddc84' : '#ff3d6e';
     const z = e.zaehler;
     $('r-werte').innerHTML = [
-      ['Punkte', zahl(e.punkte)], ['Genauigkeit', prozent(e.genauigkeit)], ['Maximale Combo', e.maxCombo + 'x'], ['Logikfehler', e.logikfehler],
-      ['Perfekt (300)', z[300]], ['Gut (100)', z[100]], ['Okay (50)', z[50]], ['Verpasst', z.miss],
+      ['Punkte', zahl(e.punkte)], ['Genauigkeit', prozent(e.genauigkeit)], ['Buchstaben', e.richtig + ' / ' + e.gesamt], ['Logikfehler', e.logikfehler],
+      ['Perfekt (300)', z[300]], ['Gut (100)', z[100]], ['Okay (50)', z[50]], ['Verpasst', z.miss], ['Maximale Combo', e.maxCombo + 'x'],
     ].map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('');
     $('r-abzeichen').innerHTML = [...s.mods].map(m => `<span class="abzeichen">${esc(MODS[m].name)}${m === 'auto' ? '' : ' ×' + MODS[m].faktor.toLocaleString('de-DE')}</span>`).join('') +
       (s.lern ? '<span class="abzeichen">Lernmodus</span>' : '') + (e.akzeptiert ? '<span class="abzeichen" style="color:#3ddc84;border-color:#3ddc84">Bonus +20 %</span>' : '');
-    // Berechnung als Zeitleiste: q0 —a→ q0 —b→ q1 …
-    const a = s.automat;
-    let h = `<span class="q">${esc(a.start)}</span>`, nr = 0, wort = '';
+    // Lösungswort und pro Buchstabe: Bits, Wert, Automat, Berechnung
+    let h = '<div class="wort">' + s.bytes.map(by => by.status === 'akzeptiert' ? `<span class="ok">${by.buchstabe === ' ' ? '&nbsp;' : esc(by.buchstabe)}</span>` : `<span class="nein">${by.buchstabe !== null && by.status === 'abgelehnt' ? esc(anzeigeZeichen(by.buchstabe)) : '?'}</span>`).join('') + '</div>';
     const erkl = [];
-    for (const b of s.berechnung) {
-      nr++;
-      if (b.typ === 'lesen') { wort += b.zeichen; h += `<span class="k" style="color:${zeichenFarbe(b.zeichen)}">—${esc(b.zeichen)}→</span><span class="q">${esc(b.nach)}</span> `; }
-      else if (b.typ === 'fehler') { h += `<span class="err" title="Logikfehler">${esc(b.zeichen)} ✕</span> `; erkl.push(`Zeichen ${nr}: Aus ${b.von} gibt es keinen Übergang mit ${b.zeichen}.`); }
-      else h += `<span class="miss" title="verpasst – nicht gelesen">${esc(b.zeichen)}</span> `;
-    }
-    const endZ = s.zustand;
-    h += `<span style="margin-left:.6em;font-weight:800;color:${a.istEnd(endZ) ? '#3ddc84' : '#ff3d6e'}">${a.istEnd(endZ) ? '✓ ' + esc(endZ) + ' ist Endzustand' : '✗ ' + esc(endZ) + ' ist kein Endzustand'}</span>`;
+    s.bytes.forEach((by, i) => {
+      const seg = s.bm.segmente[i], a = seg.automatObj, ok = by.status === 'akzeptiert';
+      const bits = by.bits.map(b => b === '0' || b === '1' ? b : '·').join('');
+      const voll = !bits.includes('·'), wert = voll ? parseInt(bits, 2) : null;
+      h += `<div class="byte"><span class="bz" style="color:${ok ? '#3ddc84' : '#ff5b5b'}">${ok ? esc(anzeigeZeichen(by.buchstabe)) : '✗'}</span>` +
+        `<span class="bits">${bits}</span>${voll ? '= ' + wert + ' → ' + esc(anzeigeZeichen(bitsZeichen(bits))) : ''}` +
+        `<span class="spr">· ${esc(a.sprache)}</span><br><span class="q">${esc(a.start)}</span>`;
+      for (const b of s.berechnung.filter(x => x.seg === i)) {
+        if (b.typ === 'lesen') h += `<span class="k" style="color:${zeichenFarbe(b.zeichen)}">—${esc(b.zeichen)}→</span><span class="q">${esc(b.nach)}</span> `;
+        else if (b.typ === 'fehler') { h += `<span class="err" title="Logikfehler">${esc(b.zeichen)} ✕</span> `; erkl.push(`Buchstabe ${i + 1}, Bit ${b.pos + 1}: Aus ${b.von} gibt es keinen Übergang mit ${b.zeichen}.`); }
+        else h += `<span class="miss" title="verpasst – nicht gelesen">${esc(b.zeichen)}</span> `;
+      }
+      const endZ = by.endzustand;
+      if (by.status !== 'offen') h += `<span style="margin-left:.6em;font-weight:800;color:${ok ? '#3ddc84' : '#ff3d6e'}">${ok ? '✓ ' + esc(endZ) + ' ist Endzustand' : !voll ? '✗ nicht alle 8 Bits gelesen' : '✗ ' + esc(endZ) + ' ist kein Endzustand'}</span>`;
+      if (by.status === 'abgelehnt' && voll) erkl.push(`Buchstabe ${i + 1}: ${bits} wird von „${a.sprache}“ nicht akzeptiert – richtig wäre ${seg.bits} (${anzeigeZeichen(seg.zeichen)}).`);
+      h += '</div>';
+    });
     $('r-zeitleiste').innerHTML = h;
-    document.querySelector('.zeitleiste-titel').textContent = `Berechnung des Automaten · gelesenes Wort (${wort.length} Zeichen): ${wort.length > 60 ? wort.slice(0, 60) + '…' : wort || 'ε'} · rot = Logikfehler, grau durchgestrichen = verpasst`;
+    document.querySelector('.zeitleiste-titel').textContent = `Lösungswort: ${e.richtig} von ${e.gesamt} Buchstaben richtig · rot = Logikfehler, grau durchgestrichen = verpasst`;
     $('r-erklaerung').innerHTML = erkl.map(x => esc(x)).join('<br>');
     this.sitzung = null;
     this.buehne.classList.remove('spielt');

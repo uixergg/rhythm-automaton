@@ -1,0 +1,32 @@
+{
+  "titel": "Mein Level: INFO",
+  "thema": "Rest durch 3 und ein eigener Automat",
+  "wort": "INFO",
+  "bpm": 120,
+  "sterne": 3,
+  "seed": 42,
+  "automaten": [
+    "rest3",
+    {
+      "typ": "DEA",
+      "alphabet": ["0", "1"],
+      "sprache": "Anzahl der Nullen hat beim Teilen durch 3 den Rest 2",
+      "formal": "L = { w ∈ {0,1}* | (Anzahl 0 in w) mod 3 = 2 }",
+      "zustaende": [
+        { "id": "q0", "x": 0.14, "y": 0.52, "beschriftung": "Rest 0" },
+        { "id": "q1", "x": 0.68, "y": 0.21, "beschriftung": "Rest 1" },
+        { "id": "q2", "x": 0.68, "y": 0.83, "beschriftung": "Rest 2" }
+      ],
+      "start": "q0",
+      "endzustaende": ["q2"],
+      "uebergaenge": [
+        { "von": "q0", "zeichen": "1", "nach": "q0" },
+        { "von": "q0", "zeichen": "0", "nach": "q1" },
+        { "von": "q1", "zeichen": "1", "nach": "q1" },
+        { "von": "q1", "zeichen": "0", "nach": "q2" },
+        { "von": "q2", "zeichen": "1", "nach": "q2" },
+        { "von": "q2", "zeichen": "0", "nach": "q0" }
+      ]
+    }
+  ]
+}
